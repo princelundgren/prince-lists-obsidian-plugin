@@ -361,7 +361,7 @@ describe('CalDavProvider', () => {
 		expect(await provider.calendarExists('https://caldav.example.com/cal/princelists-1/')).toBe(false);
 	});
 
-	test('listEvents throws CalendarRequestError on HTTP 401, 404 (calendar missing), and 500 instead of returning []', async () => {
+	test('listEvents throws CalendarRequestError on HTTP 401, 403/400/existing-404 refusal, 404 (calendar missing), and 500 instead of returning []', async () => {
 		const provider = new CalDavProvider({
 			serverUrl: 'https://caldav.example.com/',
 			username: 'u',
@@ -370,7 +370,29 @@ describe('CalDavProvider', () => {
 		const calUrl = 'https://caldav.example.com/cal/princelists-1/';
 
 		mockRequestUrl.mockResolvedValueOnce({ status: 401, headers: {}, text: '' });
-		await expect(provider.listEvents(calUrl)).rejects.toMatchObject({ kind: 'unauthorized' });
+		await expect(provider.listEvents(calUrl)).rejects.toMatchObject({ kind: 'unauthorized', status: 401 });
+
+		mockRequestUrl.mockResolvedValueOnce({ status: 403, headers: {}, text: '' });
+		await expect(provider.listEvents(calUrl)).rejects.toMatchObject({
+			kind: 'event-refused',
+			status: 403,
+			message: 'Calendar server refused request (403).',
+		});
+
+		mockRequestUrl.mockResolvedValueOnce({ status: 400, headers: {}, text: '' });
+		await expect(provider.listEvents(calUrl)).rejects.toMatchObject({
+			kind: 'event-refused',
+			status: 400,
+			message: 'Calendar server refused request (400).',
+		});
+
+		mockRequestUrl
+			.mockResolvedValueOnce({ status: 404, headers: {}, text: '' })
+			.mockResolvedValueOnce({ status: 207, headers: XML_HEADERS, text: '' });
+		await expect(provider.listEvents(calUrl)).rejects.toMatchObject({
+			kind: 'event-refused',
+			status: 404,
+		});
 
 		mockRequestUrl
 			.mockResolvedValueOnce({ status: 404, headers: {}, text: '' })
@@ -378,7 +400,13 @@ describe('CalDavProvider', () => {
 		await expect(provider.listEvents(calUrl)).rejects.toMatchObject({ kind: 'calendar-missing' });
 
 		mockRequestUrl.mockResolvedValueOnce({ status: 500, headers: {}, text: '' });
-		await expect(provider.listEvents(calUrl)).rejects.toMatchObject({ kind: 'transient' });
+		await expect(provider.listEvents(calUrl)).rejects.toMatchObject({ kind: 'transient', status: 500 });
+
+		const forbiddenMultiStatus = '<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/cal/princelists-1/</d:href><d:status>HTTP/1.1 403 Forbidden</d:status></d:response></d:multistatus>';
+		mockRequestUrl
+			.mockResolvedValueOnce({ status: 207, headers: XML_HEADERS, text: forbiddenMultiStatus })
+			.mockResolvedValueOnce({ status: 207, headers: XML_HEADERS, text: '' });
+		await expect(provider.listEvents(calUrl)).rejects.toMatchObject({ kind: 'event-refused', status: 403 });
 	});
 
 	test('rejects invalid event IDs before making network requests', async () => {

@@ -71,7 +71,7 @@ export class CalendarSyncEngine {
 	private retryAttempt = 0;
 	private outageNotified = false;
 	private storageFailureNotified = false;
-	private halted: 'unauthorized' | 'calendar-missing' | null = null;
+	private halted: 'unauthorized' | 'calendar-missing' | 'listing-refused' | null = null;
 	private disposed = false;
 
 	constructor(deps: CalendarSyncDeps) {
@@ -640,6 +640,15 @@ export class CalendarSyncEngine {
 			this.halted = 'calendar-missing';
 			this.clearRetryTimer();
 			this.notify("PrinceLists' calendar was deleted. Disconnect and reconnect in PrinceLists settings.");
+			return;
+		}
+		if (err instanceof CalendarRequestError && err.kind === 'event-refused') {
+			this.halted = 'listing-refused';
+			this.clearRetryTimer();
+			const statusSuffix = err.status !== undefined && Number.isInteger(err.status) && err.status >= 100 && err.status <= 599
+				? ` (${err.status})`
+				: '';
+			this.notify(`Calendar server refused to list reminders${statusSuffix}. Calendar sync paused.`);
 			return;
 		}
 		if (!this.outageNotified) {
