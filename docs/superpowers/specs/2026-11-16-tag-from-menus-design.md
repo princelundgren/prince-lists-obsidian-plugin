@@ -64,7 +64,11 @@ A heading has one way: its tags are in its text, so the tag goes in the text.
   before Show archived items, shown only on a list as that item is **(call)**.
 - **While selecting,** the menus open as they do today: a tap on a heading selects it, and only a
   right-click on a heading outside the selection opens its menu with Tag….
-- **A list inside another note** has neither menu, so nothing changes there.
+- **A list inside another note:** a top-level embedded list has the heading menu with Tag… (in
+  Obsidian's tag modal so it is never clipped; see
+  [embedded list cards](2026-12-06-embedded-list-cards-design.md), "Popovers, menus and Open in
+  list"), and still has no background or pane menu, no Tag list… and no list tags beside its title.
+  A compact nested list inside another list's notes has neither of those menus.
 
 ## The popover
 

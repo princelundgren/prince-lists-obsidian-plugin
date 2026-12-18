@@ -138,7 +138,11 @@ concerns, nothing is written in the background, and only documented Obsidian API
   chips come only from the items' tails and the headings' end tags, so an inherited tag is never
   offered for removal; its field leaves out a tag every selected row carries, its own or inherited,
   as the card's tag field does **(call)**.
-- **A list inside another note** shows no strip and no cards, so nothing changes there.
+- **A list inside another note** still has no Tag list… and shows no tag strip. A top-level
+  embedded list opens full cards, heading Tag… and selection Tag…
+  ([embedded list cards](2026-12-06-embedded-list-cards-design.md)), which follow the same
+  inherited-tag rules as the list view. A compact nested list inside another list's notes has no
+  cards, heading menu or selection, so nothing changes there.
 - **Nothing is written:** inheriting a tag never adds it to an item's line.
 
 ## Docs to update in the build

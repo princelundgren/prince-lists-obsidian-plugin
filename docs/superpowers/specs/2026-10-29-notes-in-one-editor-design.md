@@ -55,9 +55,11 @@ used.
   a click puts the caret where it lands, so step one's `caretPositionFromPoint` rule goes. Empty
   notes show the gray "Notes", and a card's stay two lines tall (step one, "A card's notes are at
   least two lines tall").
-- **Each open card has one,** the list note one, and a text one while a click has it open; the
-  Schedule view and a list inside another note have no cards and no editor. Closing the card, the
-  text's editor or the view destroys it.
+- **Each open card has one,** the list note one, and a text one while a click has it open. Top-level
+  embedded lists open cards and text editors too
+  ([embedded list cards](2026-12-06-embedded-list-cards-design.md)); only the Schedule view and a
+  compact nested list inside another list's notes have no cards and no editor. Closing the card, the
+  text's editor, the view or the block destroys it.
 - **Listeners:** clicks on drawn checkboxes, links and blocks go through one
   `EditorView.domEventHandlers` per editor, as AGENTS.md's one delegated listener per container
   asks.
