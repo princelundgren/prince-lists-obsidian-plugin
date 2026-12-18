@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { CalendarRequestError } from '../../src/obsidian/calendar-provider';
 import {
@@ -171,28 +172,37 @@ describe('GoogleAuthFlow', () => {
 	it('builds a PKCE S256 auth URL, atomically consumes state, exchanges code, and stores refresh token', async () => {
 		const secrets = memorySecrets();
 		const manager = new GoogleTokenManager({ secrets, fetchFn: vi.fn<typeof fetch>() });
-		let call = 0;
+		const randomOutputs: string[] = [];
 		const randomBytes = (len: number) => {
-			call += 1;
-			return new Uint8Array(len).fill(call);
+			const offset = 0xfa + randomOutputs.length;
+			const bytes = Uint8Array.from({ length: len }, (_, i) => (offset + i) & 0xff);
+			randomOutputs.push(Buffer.from(bytes).toString('base64url'));
+			return bytes;
 		};
-		const fetchFn = vi.fn(async () =>
+		const fetchFn = vi.fn<typeof fetch>(async () =>
 			jsonResponse({
 				access_token: 'at-initial',
 				refresh_token: 'rt-initial',
 				expires_in: 3600,
 				scope: GOOGLE_REQUIRED_SCOPES.join(' '),
 			}),
-		) as unknown as typeof fetch;
+		);
 
 		const flow = new GoogleAuthFlow({ secrets, tokenManager: manager, fetchFn, randomBytes });
 		const { authUrl, state } = await flow.startSignIn();
+
+		expect(randomOutputs).toHaveLength(2);
+		expect(randomOutputs).toContain(state);
+		const expectedVerifier = randomOutputs.find((value) => value !== state) ?? '';
+		expect(expectedVerifier).toMatch(/^[A-Za-z0-9._~-]{43,128}$/);
+		const expectedChallenge = createHash('sha256').update(expectedVerifier).digest('base64url');
 
 		const parsed = new URL(authUrl);
 		expect(parsed.searchParams.get('response_type')).toBe('code');
 		expect(parsed.searchParams.get('redirect_uri')).toBe(GOOGLE_OAUTH_CALLBACK_URL);
 		expect(parsed.searchParams.get('access_type')).toBe('offline');
 		expect(parsed.searchParams.get('prompt')).toBe('consent');
+		expect(parsed.searchParams.get('code_challenge')).toBe(expectedChallenge);
 		expect(parsed.searchParams.get('code_challenge_method')).toBe('S256');
 		expect(parsed.searchParams.get('state')).toBe(state);
 
@@ -205,10 +215,21 @@ describe('GoogleAuthFlow', () => {
 		const replay = await flow.handleCallback({ state, code: 'auth-code-123' });
 		expect(replay).toEqual({ ok: false, reason: 'unexpected' });
 		expect(fetchFn).toHaveBeenCalledTimes(1);
-		expect(fetchFn).toHaveBeenCalledWith(
-			GOOGLE_OAUTH_TOKEN_URL,
-			expect.objectContaining({ method: 'POST' }),
-		);
+		const [tokenUrl, tokenInit] = fetchFn.mock.calls[0] ?? [];
+		expect(tokenUrl).toBe(GOOGLE_OAUTH_TOKEN_URL);
+		expect(tokenInit).toMatchObject({
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+		});
+		const rawBody = tokenInit?.body;
+		expect(typeof rawBody).toBe('string');
+		const tokenBody: unknown = typeof rawBody === 'string' ? JSON.parse(rawBody) : null;
+		expect(tokenBody).toEqual({
+			grant_type: 'authorization_code',
+			code: 'auth-code-123',
+			code_verifier: expectedVerifier,
+			redirect_uri: GOOGLE_OAUTH_CALLBACK_URL,
+		});
 	});
 
 	it.each([
