@@ -29,6 +29,7 @@ import {
 } from '../../src/obsidian/calendar-store';
 import { CalendarSyncEngine } from '../../src/obsidian/calendar-sync';
 import { GOOGLE_REFRESH_TOKEN_SECRET_ID, type GoogleTokenManager } from '../../src/obsidian/google-auth';
+import { askFirstSignInDiff } from '../../src/view/calendar-modals';
 
 vi.mock('../../src/view/calendar-modals', () => ({
 	askChooseCalendar: vi.fn(async (_app: unknown, calendars: { url: string; id: string; displayName: string }[]) => calendars[0] ?? null),
@@ -891,6 +892,176 @@ describe('CalendarSyncEngine', () => {
 			expect(newCalls).toEqual(['create:First']);
 			expect(loadCalendarRecord(h.app)).toEqual(recordBeforeSwitch);
 			expect(getChosenCalendar(h.app)).toEqual(chosenBeforeSwitch);
+			await expectNoRetry(h);
+		});
+
+		test('dispose during inspectFirstSignIn marks inspection aborted and connectCalendarProvider bails out without modal, writes, or notices', async () => {
+			for (const phase of ['read', 'listEvents'] as const) {
+				vi.mocked(askFirstSignInDiff).mockClear();
+				const h = await createHarness();
+				setCalendarProvider(h.app, 'google');
+				setCalendarTimeZone(h.app, 'Europe/Stockholm');
+				h.files.set('Lists/A.md', listText('- [ ] First ⏳ 2026-12-05'));
+				h.files.set('Lists/B.md', listText('- [ ] Second ⏳ 2026-12-06'));
+				const notices: string[] = [];
+				const phases: string[] = [];
+				const readGate = pauseFirst(h.app.vault.cachedRead.bind(h.app.vault));
+				const listGate = pauseFirst(async (): Promise<ServerEventSummary[]> => []);
+				const listEventsSpy = vi.fn(async (): Promise<ServerEventSummary[]> => []);
+				if (phase === 'read') h.app.vault.cachedRead = readGate.wrapped;
+				const newProvider: CalendarProvider = {
+					discover: vi.fn(async () => {}),
+					listPrinceListsCalendars: vi.fn(async () => [{ url: 'https://cal2.example.com/princelists-2/', id: 'princelists-2', displayName: 'PL 2' }]),
+					createCalendar: vi.fn(), deleteCalendar: vi.fn(), calendarExists: vi.fn(async () => true),
+					listEvents: phase === 'listEvents' ? listGate.wrapped : listEventsSpy,
+					createEvent: vi.fn(), updateEvent: vi.fn(), deleteEvent: vi.fn(),
+				};
+				const saveSpy = vi.spyOn(h.app, 'saveLocalStorage');
+
+				const connectPromise = connectCalendarProvider({
+					app: h.app, syncEngine: h.engine, provider: newProvider, providerPreset: 'google',
+					onPhase: (p) => phases.push(p), notify: (msg) => notices.push(msg),
+				});
+				await vi.advanceTimersByTimeAsync(0);
+				saveSpy.mockClear();
+				h.engine.dispose();
+				if (phase === 'read') readGate.release();
+				else listGate.release();
+
+				expect(await connectPromise).toBe(false);
+				expect(askFirstSignInDiff).not.toHaveBeenCalled();
+				expect(phases).toEqual([]);
+				expect(notices).toEqual([]);
+				expect(saveSpy).not.toHaveBeenCalled();
+				expect(getCalendarTimeZone(h.app)).toBe('Europe/Stockholm');
+				if (phase === 'read') expect(listEventsSpy).not.toHaveBeenCalled();
+			}
+		});
+
+		test('turnOff racing inspectFirstSignIn marks inspection aborted so applyFirstSignIn refuses it after turnOff completes', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/A.md', listText('- [ ] Pay rent ⏳ 2026-12-05'));
+			h.files.set('Lists/B.md', listText('- [ ] Doctor ⏳ 2026-12-06'));
+			const readGate = pauseFirst(h.app.vault.cachedRead.bind(h.app.vault));
+			h.app.vault.cachedRead = readGate.wrapped;
+
+			const inspectPromise = h.engine.inspectFirstSignIn();
+			await vi.advanceTimersByTimeAsync(0);
+			const offPromise = h.engine.turnOff(false);
+			readGate.release();
+			const [inspection, turnedOff] = await Promise.all([inspectPromise, offPromise]);
+
+			expect(turnedOff).toBe(true);
+			expect(inspection.aborted).toBe(true);
+			expect(h.provider.calls).toEqual([]);
+			expect(await h.engine.applyFirstSignIn('send', inspection, h.provider, { url: 'https://cal/1/', id: 'c1', name: 'PL' })).toBe(false);
+			expect(loadCalendarRecord(h.app)).toBeNull();
+		});
+
+		test('dispose while turnOff waits in pauseAndDrain aborts before deleting calendar, running onTurnOff, or clearing storage', async () => {
+			const onTurnOff = vi.fn();
+			const h = await createHarness({ onTurnOff });
+			h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06'));
+			const gate = pauseFirst(h.provider.createEvent.bind(h.provider));
+			h.provider.createEvent = gate.wrapped;
+			const saveSpy = vi.spyOn(h.app, 'saveLocalStorage');
+
+			const sync = h.engine.syncFile('Lists/Home.md');
+			await vi.advanceTimersByTimeAsync(0);
+			const off = h.engine.turnOff(true);
+			await vi.advanceTimersByTimeAsync(0);
+			saveSpy.mockClear();
+			h.engine.dispose();
+			gate.release();
+			const [, ok] = await Promise.all([sync, off]);
+
+			expect(ok).toBe(false);
+			expect(h.provider.calls).toEqual(['create:First']);
+			expect(onTurnOff).not.toHaveBeenCalled();
+			expect(saveSpy).not.toHaveBeenCalled();
+			expect(isCalendarEnabled(h.app)).toBe(true);
+		});
+
+		test('dispose during file read in runFilesCheck aborts without writing record or calling provider', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Empty.md', listText('- [ ] No date'));
+			h.files.set('Lists/Dated.md', listText('- [ ] Task ⏳ 2026-12-05'));
+			const readGate = pauseFirst(h.app.vault.cachedRead.bind(h.app.vault));
+			h.app.vault.cachedRead = readGate.wrapped;
+			const saveSpy = vi.spyOn(h.app, 'saveLocalStorage');
+
+			const sync = h.engine.syncAll();
+			await vi.advanceTimersByTimeAsync(0);
+			saveSpy.mockClear();
+			h.engine.dispose();
+			readGate.release();
+			await sync;
+			expect(saveSpy).not.toHaveBeenCalled();
+			expect(h.provider.calls).toEqual([]);
+			expect(h.notices).toEqual([]);
+		});
+
+		test('dispose during multi-op delete stops remaining deletes and preserves record for reload', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06'));
+			await h.engine.syncFile('Lists/Home.md');
+			const [firstId, secondId] = [...h.provider.events.keys()] as [string, string];
+			h.provider.calls.length = 0;
+			h.files.set('Lists/Home.md', '# Plain note');
+			const delGate = pauseFirst(h.provider.deleteEvent.bind(h.provider));
+			h.provider.deleteEvent = delGate.wrapped;
+			const saveSpy = vi.spyOn(h.app, 'saveLocalStorage');
+
+			const sync = h.engine.syncFile('Lists/Home.md');
+			await vi.advanceTimersByTimeAsync(0);
+			saveSpy.mockClear();
+			h.engine.dispose();
+			delGate.release();
+			await sync;
+			expect(h.provider.calls).toEqual([`delete:${firstId}`]);
+			expect(saveSpy).not.toHaveBeenCalled();
+			expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[firstId]?.inDoubt).toBe(true);
+			expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[secondId]).toBeDefined();
+
+			h.provider.calls.length = 0;
+			await reloadEngine(h).syncAll();
+			expect(h.provider.calls).toEqual([`delete:${firstId}`, `delete:${secondId}`]);
+			expect(loadCalendarRecord(h.app)?.['Lists/Home.md']).toBeUndefined();
+		});
+
+		test('dispose during sendAllAgain file scan skips remaining reads and listEvents', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/A.md', listText('- [ ] First ⏳ 2026-12-05'));
+			h.files.set('Lists/B.md', listText('- [ ] Second ⏳ 2026-12-06'));
+			const inspectGate = pauseFirst(h.app.vault.cachedRead.bind(h.app.vault));
+			h.app.vault.cachedRead = inspectGate.wrapped;
+
+			const send = h.engine.sendAllAgain();
+			await vi.advanceTimersByTimeAsync(0);
+			h.engine.dispose();
+			inspectGate.release();
+			await send;
+			expect(inspectGate.getCalls()).toBe(1);
+			expect(h.provider.calls).toEqual([]);
+		});
+
+		test('turnOff while sendAllAgain listEvents rejects suppresses notices and retries', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/A.md', listText('- [ ] First ⏳ 2026-12-05'));
+			let rejectList!: (err: unknown) => void;
+			h.provider.listEvents = async () => {
+				h.provider.calls.push('listEvents');
+				return await new Promise<ServerEventSummary[]>((_resolve, reject) => { rejectList = reject; });
+			};
+
+			const send = h.engine.sendAllAgain();
+			await vi.advanceTimersByTimeAsync(0);
+			const off = h.engine.turnOff(false);
+			await vi.advanceTimersByTimeAsync(0);
+			rejectList(new CalendarRequestError('transient', '500'));
+			expect((await Promise.all([send, off]))[1]).toBe(true);
+			expect(h.provider.calls).toEqual(['listEvents']);
+			expect(h.notices).toEqual([]);
 			await expectNoRetry(h);
 		});
 	});
