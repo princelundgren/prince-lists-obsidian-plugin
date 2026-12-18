@@ -82,6 +82,15 @@ describe('addDays', () => {
 		expect(addDays('2026-01-31', 1)).toBe('2026-02-01');
 		expect(addDays('2026-03-28', 1)).toBe('2026-03-29');
 		expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+		// Clocks fall back in America/New_York (CI) and Europe/Stockholm; local midnight + 24h repeats the day.
+		expect(addDays('2026-11-01', 1)).toBe('2026-11-02');
+		expect(addDays('2026-10-25', 1)).toBe('2026-10-26');
+	});
+
+	test('steps back across spring-forward', () => {
+		// Local midnight - 24h skips the 23-hour spring-forward day in America/New_York (CI) and Europe/Stockholm.
+		expect(addDays('2026-03-09', -1)).toBe('2026-03-08');
+		expect(addDays('2026-03-30', -1)).toBe('2026-03-29');
 	});
 });
 
