@@ -90,6 +90,7 @@ interface Harness {
 async function createHarness(options?: {
 	enabled?: boolean;
 	initRecord?: boolean;
+	createProvider?: () => CalendarProvider | null;
 	onLostRecord?: () => Promise<'send' | 'keep' | null>;
 	onTurnOff?: (opts: { deleteCalendar: boolean; provider: string }) => Promise<void> | void;
 }): Promise<Harness> {
@@ -213,7 +214,7 @@ async function createHarness(options?: {
 	harness.engine = new CalendarSyncEngine({
 		app: harness.app,
 		getDefaultHour: () => harness.defaultHour,
-		createProvider: () => harness.provider,
+		createProvider: () => (options?.createProvider ? options.createProvider() : harness.provider),
 		notify: (msg) => notices.push(msg),
 		hash: sha256,
 		now: () => new Date(2026, 11, 4, 10, 0),
@@ -1951,5 +1952,203 @@ describe('CalendarSyncEngine', () => {
 			h.engine.dispose();
 			setTimeoutSpy.mockRestore();
 		}
+	});
+
+	describe('missing stored credentials', () => {
+		const CALDAV_NOTICE = 'Calendar sync sign-in was rejected. Disconnect and reconnect in PrinceLists settings.';
+		const GOOGLE_NOTICE = 'Google Calendar sign-in expired. Disconnect and reconnect in PrinceLists settings.';
+
+		test('syncFile halts with one CalDAV notice and no retries when credentials are missing', async () => {
+			const createProvider = vi.fn(() => null);
+			const h = await createHarness({ createProvider });
+			h.files.set('Lists/Home.md', listText('- [ ] Pay rent ⏳ 2026-12-05'));
+
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+
+			await h.engine.syncFile('Lists/Home.md');
+			await h.engine.syncAll();
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+		});
+
+		test('syncAll halts with one Google notice when credentials are missing, including with a lost record', async () => {
+			const createProvider = vi.fn(() => null);
+			const onLostRecord = vi.fn(async () => 'send' as const);
+			const h = await createHarness({ initRecord: false, createProvider, onLostRecord });
+			setCalendarProvider(h.app, 'google');
+			h.files.set('Lists/Home.md', listText('- [ ] Dentist ⏳ 2026-12-05'));
+
+			await h.engine.syncAll();
+			expect(h.notices).toEqual([GOOGLE_NOTICE]);
+			expect(onLostRecord).not.toHaveBeenCalled();
+			expect(createProvider).toHaveBeenCalledTimes(1);
+
+			await h.engine.syncFile('Lists/Home.md');
+			await h.engine.syncAll();
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.notices).toEqual([GOOGLE_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+		});
+
+		test('cancels an active outage retry and halts when credentials disappear before retry fires', async () => {
+			let hasCreds = true;
+			let h!: Harness;
+			const createProvider = vi.fn(() => (hasCreds ? h.provider : null));
+			h = await createHarness({ createProvider });
+			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-05'));
+			h.provider.nextError = new CalendarRequestError('transient', '500');
+
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual(["Couldn't reach the calendar server. Calendar sync will retry automatically."]);
+			expect(vi.getTimerCount()).toBe(1);
+
+			hasCreds = false;
+			h.notices.length = 0;
+			createProvider.mockClear();
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(vi.getTimerCount()).toBe(0);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+		});
+
+		test('halts without further retries when credentials disappear before a scheduled outage retry fires', async () => {
+			let hasCreds = true;
+			let h!: Harness;
+			const createProvider = vi.fn(() => (hasCreds ? h.provider : null));
+			h = await createHarness({ createProvider });
+			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-05'));
+			h.provider.nextError = new CalendarRequestError('transient', '500');
+
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual(["Couldn't reach the calendar server. Calendar sync will retry automatically."]);
+
+			hasCreds = false;
+			h.notices.length = 0;
+			createProvider.mockClear();
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+			expect(vi.getTimerCount()).toBe(0);
+
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+		});
+
+		test('sendAllAgain re-surfaces the notice once when credentials are missing and stays halted without retrying', async () => {
+			const createProvider = vi.fn(() => null);
+			const h = await createHarness({ createProvider });
+			setCalendarProvider(h.app, 'google');
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([GOOGLE_NOTICE]);
+
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual([GOOGLE_NOTICE, GOOGLE_NOTICE]);
+
+			await h.engine.syncFile('Lists/Home.md');
+			await h.engine.syncAll();
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.notices).toEqual([GOOGLE_NOTICE, GOOGLE_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(2);
+		});
+
+		test('pendingFullReconcile retry halts with one notice when credentials disappear', async () => {
+			let hasCreds = true;
+			let h!: Harness;
+			const createProvider = vi.fn(() => (hasCreds ? h.provider : null));
+			h = await createHarness({ createProvider });
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+			h.provider.listEvents = async () => { throw new CalendarRequestError('transient', '500'); };
+
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual(["Couldn't reach the calendar server. Calendar sync will retry automatically."]);
+
+			hasCreds = false;
+			h.notices.length = 0;
+			createProvider.mockClear();
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			await h.engine.syncAll();
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+		});
+
+		test('applyFirstSignIn halts with notice when enabled and missing credentials, and stays silent when disabled or without a chosen calendar', async () => {
+			const hEnabled = await createHarness({ createProvider: () => null });
+			expect(await hEnabled.engine.applyFirstSignIn('send')).toBe(false);
+			expect(hEnabled.notices).toEqual([CALDAV_NOTICE]);
+			await hEnabled.engine.syncFile('Lists/Home.md');
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(hEnabled.notices).toEqual([CALDAV_NOTICE]);
+
+			const hDisabled = await createHarness({ enabled: false, createProvider: () => null });
+			expect(await hDisabled.engine.applyFirstSignIn('send')).toBe(false);
+			expect(hDisabled.notices).toEqual([]);
+
+			const hNoCal = await createHarness({ createProvider: () => null });
+			setChosenCalendar(hNoCal.app, null);
+			expect(await hNoCal.engine.applyFirstSignIn('send')).toBe(false);
+			await hNoCal.engine.sendAllAgain();
+			expect(hNoCal.notices).toEqual([]);
+		});
+
+		test('inspectFirstSignIn throws unauthorized when credentials are missing and returns aborted after dispose', async () => {
+			const createProvider = vi.fn(() => null);
+			const h = await createHarness({ createProvider });
+			await expect(h.engine.inspectFirstSignIn()).rejects.toMatchObject({
+				name: 'CalendarRequestError',
+				kind: 'unauthorized',
+			});
+
+			createProvider.mockClear();
+			h.engine.dispose();
+			const aborted = await h.engine.inspectFirstSignIn();
+			expect(aborted.aborted).toBe(true);
+			expect(createProvider).not.toHaveBeenCalled();
+		});
+
+		test('turnOff handles missing credentials cleanly without unauthorized notices', async () => {
+			const hKeep = await createHarness({ createProvider: () => null });
+			await hKeep.engine.syncAll();
+			expect(hKeep.notices).toEqual([CALDAV_NOTICE]);
+			hKeep.notices.length = 0;
+
+			expect(await hKeep.engine.turnOff(false)).toBe(true);
+			expect(hKeep.notices).toEqual([]);
+			expect(isCalendarEnabled(hKeep.app)).toBe(false);
+			expect(getChosenCalendar(hKeep.app)).toBeNull();
+
+			const hDelete = await createHarness({ createProvider: () => null });
+			expect(await hDelete.engine.turnOff(true)).toBe(false);
+			expect(hDelete.notices).toEqual(["Couldn't delete the calendar because sign-in details are missing."]);
+			expect(isCalendarEnabled(hDelete.app)).toBe(true);
+		});
+
+		test('disposed engine never shows a missing-credentials notice', async () => {
+			const createProvider = vi.fn(() => null);
+			const h = await createHarness({ createProvider });
+			h.engine.dispose();
+
+			await h.engine.syncFile('Lists/Home.md');
+			await h.engine.syncAll();
+			await h.engine.sendAllAgain();
+			expect(await h.engine.applyFirstSignIn('send')).toBe(false);
+			expect(h.notices).toEqual([]);
+			expect(createProvider).not.toHaveBeenCalled();
+		});
 	});
 });
