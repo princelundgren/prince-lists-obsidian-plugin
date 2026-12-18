@@ -179,7 +179,7 @@ export function stripInlineLinks(text) {
 	return out + text.slice(i);
 }
 
-const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+export const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const LIST_ITEM = /^[ \t]*(?:[-*+][ \t]|\d{1,9}[.)][ \t])/;
 
 // Yields { index, line, cleaned, refDest, links } for each prose line, carrying a paragraph
