@@ -371,29 +371,68 @@ describe('CalendarSyncEngine', () => {
 
 	test('backs off 1m, 5m, 15m with Retry-After, one notice per outage, and dispose clears timers (edge 20)', async () => {
 		const h = await createHarness();
+		const outageNotice = "Couldn't reach the calendar server. Calendar sync will retry automatically.";
 		h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-05'));
-		h.provider.nextError = new CalendarRequestError('rate-limited', '429', 120_000);
-		await h.engine.syncFile('Lists/Home.md');
-		expect(h.notices).toHaveLength(1);
 
-		// Not retried at 60s because Retry-After asked for 120s
-		h.provider.calls.length = 0;
-		await vi.advanceTimersByTimeAsync(60_000);
-		expect(h.provider.calls).toEqual([]);
+		try {
+			h.provider.nextError = new CalendarRequestError('transient', '500');
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.provider.calls).toEqual(['create:Retry me']);
+			expect(h.notices).toEqual([outageNotice]);
 
-		// Retried at 120s and succeeds (recovers from inDoubt!)
-		await vi.advanceTimersByTimeAsync(60_000);
-		expect(h.provider.calls).toEqual(['update:Retry me:normal']);
-		expect(h.provider.events.size).toBe(1);
+			for (const delayMs of [60_000, 300_000, 900_000]) {
+				h.provider.calls.length = 0;
+				h.provider.nextError = new CalendarRequestError('transient', '500');
+				await vi.advanceTimersByTimeAsync(delayMs - 1);
+				expect(h.provider.calls, `before ${delayMs}ms`).toEqual([]);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(h.provider.calls, `at ${delayMs}ms`).toEqual(['update:Retry me:normal']);
+				expect(h.notices, `after ${delayMs}ms failure`).toEqual([outageNotice]);
+			}
 
-		// Failure followed by dispose() cancels pending retry timer
-		h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-06'));
-		h.provider.nextError = new CalendarRequestError('transient', '500');
-		await h.engine.syncFile('Lists/Home.md');
-		h.engine.dispose();
-		h.provider.calls.length = 0;
-		await vi.advanceTimersByTimeAsync(1_000_000);
-		expect(h.provider.calls).toEqual([]);
+			h.provider.calls.length = 0;
+			await vi.advanceTimersByTimeAsync(899_999);
+			expect(h.provider.calls).toEqual([]);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(h.provider.calls).toEqual(['update:Retry me:normal']);
+			expect(h.provider.events.size).toBe(1);
+			expect(h.notices).toEqual([outageNotice]);
+			expect(vi.getTimerCount()).toBe(0);
+
+			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-06'));
+			h.provider.nextError = new CalendarRequestError('rate-limited', '429', 120_000);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([outageNotice, outageNotice]);
+
+			h.provider.calls.length = 0;
+			h.provider.nextError = new CalendarRequestError('rate-limited', '429', 30_000);
+			await vi.advanceTimersByTimeAsync(119_999);
+			expect(h.provider.calls).toEqual([]);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(h.provider.calls).toEqual(['update:Retry me:normal']);
+			expect(h.notices).toEqual([outageNotice, outageNotice]);
+
+			h.provider.calls.length = 0;
+			await vi.advanceTimersByTimeAsync(299_999);
+			expect(h.provider.calls).toEqual([]);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(h.provider.calls).toEqual(['update:Retry me:normal']);
+			expect([...h.provider.events.values()][0]?.day).toBe('2026-12-06');
+			expect(h.notices).toEqual([outageNotice, outageNotice]);
+			expect(vi.getTimerCount()).toBe(0);
+
+			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-07'));
+			h.provider.nextError = new CalendarRequestError('transient', '500');
+			await h.engine.syncFile('Lists/Home.md');
+			expect(vi.getTimerCount()).toBe(1);
+			h.engine.dispose();
+			expect(vi.getTimerCount()).toBe(0);
+			h.provider.calls.length = 0;
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.provider.calls).toEqual([]);
+		} finally {
+			h.engine.dispose();
+		}
 	});
 
 	test('turnOff deletes calendar before disabling, or keeps enabled when delete fails (edge 25)', async () => {
