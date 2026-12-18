@@ -699,6 +699,202 @@ describe('CalendarSyncEngine', () => {
 		expect(loadCalendarRecord(h.app)).toBeNull();
 	});
 
+	describe('abort on disconnect and unload', () => {
+		const pauseFirst = <Args extends unknown[], R>(fn: (...args: Args) => Promise<R>) => {
+			let release!: () => void;
+			let calls = 0;
+			const wrapped = async (...args: Args): Promise<R> => {
+				calls++;
+				if (calls === 1) await new Promise<void>((resolve) => { release = resolve; });
+				return fn(...args);
+			};
+			return { wrapped, release: () => release(), getCalls: () => calls };
+		};
+
+		const expectNoRetry = async (h: Harness): Promise<void> => {
+			h.provider.calls.length = 0;
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.provider.calls).toEqual([]);
+		};
+
+		const reloadEngine = (h: Harness): CalendarSyncEngine => new CalendarSyncEngine({
+			app: h.app,
+			getDefaultHour: () => h.defaultHour,
+			createProvider: () => h.provider,
+			notify: (msg) => h.notices.push(msg),
+			hash: sha256,
+			now: () => new Date(2026, 11, 4, 10, 0),
+		});
+
+		test('turnOff stops a multi-op sync after the in-flight op finishes without sending remaining ops', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/A.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06', '- [ ] Third ⏳ 2026-12-07'));
+			h.files.set('Lists/B.md', listText('- [ ] Fourth ⏳ 2026-12-08'));
+			const gate = pauseFirst(h.provider.createEvent.bind(h.provider));
+			h.provider.createEvent = gate.wrapped;
+
+			const sync = h.engine.syncAll();
+			await vi.advanceTimersByTimeAsync(0);
+			let turnedOff = false;
+			const off = h.engine.turnOff(false).then((ok) => { turnedOff = true; return ok; });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(turnedOff).toBe(false);
+
+			gate.release();
+			const [, ok] = await Promise.all([sync, off]);
+			expect(ok).toBe(true);
+			expect(h.provider.calls).toEqual(['create:First']);
+			expect(isCalendarEnabled(h.app)).toBe(false);
+			expect(loadCalendarRecord(h.app)).toBeNull();
+			await expectNoRetry(h);
+		});
+
+		test('failed turnOff(true) after aborting a multi-op sync leaves in-flight op inDoubt and unsent ops for the next check', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06', '- [ ] Third ⏳ 2026-12-07'));
+			h.provider.failDeleteCalendar = true;
+			const gate = pauseFirst(h.provider.createEvent.bind(h.provider));
+			h.provider.createEvent = gate.wrapped;
+
+			const sync = h.engine.syncFile('Lists/Home.md');
+			await vi.advanceTimersByTimeAsync(0);
+			const off = h.engine.turnOff(true);
+			await vi.advanceTimersByTimeAsync(0);
+			gate.release();
+			const [, ok] = await Promise.all([sync, off]);
+
+			expect(ok).toBe(false);
+			expect(h.provider.calls).toEqual(['create:First', 'deleteCalendar']);
+			expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})).toMatchObject([{ summary: 'First', inDoubt: true }]);
+			await expectNoRetry(h);
+
+			await h.engine.syncAll();
+			expect(h.provider.calls).toEqual(['update:First:normal', 'create:Second', 'create:Third']);
+			expect(h.provider.events.size).toBe(3);
+			const settled = Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {});
+			expect(settled).toHaveLength(3);
+			expect(settled.some((ev) => ev.inDoubt)).toBe(false);
+		});
+
+		test('dispose stops a multi-op sync after the in-flight op with no post-unload writes, notices, or retries', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06', '- [ ] Third ⏳ 2026-12-07'));
+			const gate = pauseFirst(h.provider.createEvent.bind(h.provider));
+			h.provider.createEvent = gate.wrapped;
+			const saveSpy = vi.spyOn(h.app, 'saveLocalStorage');
+
+			const sync = h.engine.syncFile('Lists/Home.md');
+			await vi.advanceTimersByTimeAsync(0);
+			saveSpy.mockClear();
+			h.engine.dispose();
+			gate.release();
+			await sync;
+
+			expect(h.provider.calls).toEqual(['create:First']);
+			expect(saveSpy).not.toHaveBeenCalled();
+			expect(h.notices).toEqual([]);
+			expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})).toMatchObject([{ summary: 'First', inDoubt: true }]);
+			await expectNoRetry(h);
+
+			await reloadEngine(h).syncAll();
+			expect(h.provider.calls).toEqual(['update:First:normal', 'create:Second', 'create:Third']);
+			expect(h.provider.events.size).toBe(3);
+		});
+
+		test('dispose while an in-flight op fails suppresses record writes, notices, retries, and remaining ops', async () => {
+			for (const err of [
+				new CalendarRequestError('event-refused', '400'),
+				new CalendarRequestError('transient', '500'),
+			]) {
+				const h = await createHarness();
+				h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06'));
+				let rejectFirst!: (reason: unknown) => void;
+				h.provider.createEvent = async (_url, ev) => {
+					h.provider.calls.push(`create:${ev.summary}`);
+					if (h.provider.calls.length === 1) await new Promise<void>((_resolve, reject) => { rejectFirst = reject; });
+				};
+				const saveSpy = vi.spyOn(h.app, 'saveLocalStorage');
+
+				const sync = h.engine.syncFile('Lists/Home.md');
+				await vi.advanceTimersByTimeAsync(0);
+				saveSpy.mockClear();
+				h.engine.dispose();
+				rejectFirst(err);
+				await sync;
+
+				expect(h.provider.calls).toEqual(['create:First']);
+				expect(saveSpy).not.toHaveBeenCalled();
+				expect(h.notices).toEqual([]);
+				await expectNoRetry(h);
+			}
+		});
+
+		test('dispose mid-applyFirstSignIn stops remaining ops and returns false without writes or retries', async () => {
+			const h = await createHarness({ initRecord: false });
+			h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06', '- [ ] Third ⏳ 2026-12-07'));
+			const gate = pauseFirst(h.provider.createEvent.bind(h.provider));
+			h.provider.createEvent = gate.wrapped;
+			const saveSpy = vi.spyOn(h.app, 'saveLocalStorage');
+
+			const apply = h.engine.applyFirstSignIn('send');
+			await vi.advanceTimersByTimeAsync(0);
+			saveSpy.mockClear();
+			h.engine.dispose();
+			gate.release();
+			expect(await apply).toBe(false);
+			expect(h.provider.calls).toEqual(['listEvents', 'create:First']);
+			expect(saveSpy).not.toHaveBeenCalled();
+			expect(h.notices).toEqual([]);
+			expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})).toMatchObject([{ summary: 'First', inDoubt: true }]);
+			await expectNoRetry(h);
+		});
+
+		test('turnOff mid-applyFirstSignIn stops remaining ops, returns false, and clears storage without retries', async () => {
+			const h = await createHarness({ initRecord: false });
+			h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06'));
+			const gate = pauseFirst(h.provider.createEvent.bind(h.provider));
+			h.provider.createEvent = gate.wrapped;
+
+			const apply = h.engine.applyFirstSignIn('send');
+			await vi.advanceTimersByTimeAsync(0);
+			const off = h.engine.turnOff(false);
+			await vi.advanceTimersByTimeAsync(0);
+			gate.release();
+			const [applied, turnedOff] = await Promise.all([apply, off]);
+			expect(applied).toBe(false);
+			expect(turnedOff).toBe(true);
+			expect(h.provider.calls).toEqual(['listEvents', 'create:First']);
+			expect(loadCalendarRecord(h.app)).toBeNull();
+			await expectNoRetry(h);
+		});
+
+		test('dispose mid-applyFirstSignIn during calendar switch rolls back cleanly without retries', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06'));
+			await h.engine.syncFile('Lists/Home.md');
+			const recordBeforeSwitch = structuredClone(loadCalendarRecord(h.app));
+			const chosenBeforeSwitch = getChosenCalendar(h.app);
+			const newCalls: string[] = [];
+			const gate = pauseFirst(async (_url: string, ev: DesiredEvent) => { newCalls.push(`create:${ev.summary}`); });
+			const newProvider: CalendarProvider = {
+				discover: vi.fn(async () => {}),
+				listPrinceListsCalendars: vi.fn(async () => [{ url: 'https://cal2.example.com/princelists-2/', id: 'princelists-2', displayName: 'PL 2' }]),
+				createCalendar: vi.fn(), deleteCalendar: vi.fn(), calendarExists: vi.fn(async () => true),
+				listEvents: vi.fn(async () => []), createEvent: gate.wrapped, updateEvent: vi.fn(), deleteEvent: vi.fn(),
+			};
+
+			const connectPromise = connectCalendarProvider({ app: h.app, syncEngine: h.engine, provider: newProvider, providerPreset: 'fastmail', notify: () => {} });
+			await vi.advanceTimersByTimeAsync(0);
+			h.engine.dispose();
+			gate.release();
+			expect(await connectPromise).toBe(false);
+			expect(newCalls).toEqual(['create:First']);
+			expect(loadCalendarRecord(h.app)).toEqual(recordBeforeSwitch);
+			expect(getChosenCalendar(h.app)).toEqual(chosenBeforeSwitch);
+			await expectNoRetry(h);
+		});
+	});
+
 	test('failed switch rollback restores previous calendar record and avoids spurious calls or stale retry', async () => {
 		const h = await createHarness({ initRecord: false });
 		h.files.set('Lists/Home.md', listText('- [ ] Overdue ⏳ 2026-11-28', '- [ ] Tomorrow ⏳ 2026-12-05'));
