@@ -70,6 +70,7 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 
 		const chosenCalendar = { url: calendar.url, id: calendar.id, name: calendar.displayName };
 		const inspection = await syncEngine.inspectFirstSignIn(provider, chosenCalendar);
+		if (inspection.aborted) return false;
 		let mode: 'send' | 'keep' = 'send';
 		if (!isNewCalendar && inspection.ops.length > 0) {
 			const picked = await askFirstSignInDiff(app, inspection.ops.length);

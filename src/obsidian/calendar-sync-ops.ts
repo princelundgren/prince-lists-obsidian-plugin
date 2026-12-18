@@ -19,6 +19,7 @@ export interface ExecuteOpsContext {
 	fileMap: Map<string, string>;
 	forceDefaultHour: boolean;
 	inFlight: InFlightTracker;
+	isAborted?: () => boolean;
 	onRefused: (summary: string) => void;
 	onDeleteRefused: (summary: string | null) => void;
 	onError: (err: unknown) => void;
@@ -46,12 +47,16 @@ export class InFlightTracker {
 	}
 }
 
-/** Executes a sequence of sync ops with write-ahead `inDoubt` persistence. Returns true on failure. */
+/** Executes a sequence of sync ops with write-ahead `inDoubt` persistence. Returns true on failure or abort. */
 export async function executeCalendarOps(ctx: ExecuteOpsContext): Promise<boolean> {
 	const { app, provider, calendarUrl, ops, record, fileMap, forceDefaultHour, inFlight } = ctx;
+	const isAborted = ctx.isAborted ?? (() => false);
 	let hadInDoubt = false;
 
+	if (isAborted()) return true;
+
 	for (const op of ops) {
+		if (isAborted()) return true;
 		const id = op.kind === 'delete' ? op.id : op.event.id;
 		const path = fileMap.get(id);
 		const fileRec = path ? (record[path] ??= {}) : null;
@@ -74,6 +79,7 @@ export async function executeCalendarOps(ctx: ExecuteOpsContext): Promise<boolea
 			else await provider.deleteEvent(calendarUrl, op.id);
 
 			const settled = inFlight.finish(id, epoch);
+			if (isAborted()) return true;
 			if (settled && fileRec) {
 				if (op.kind === 'delete') delete fileRec[id];
 				else fileRec[id] = toRecordedEvent(op.event);
@@ -83,6 +89,7 @@ export async function executeCalendarOps(ctx: ExecuteOpsContext): Promise<boolea
 			}
 		} catch (err) {
 			inFlight.finish(id, epoch);
+			if (isAborted()) return true;
 			if (err instanceof CalendarRequestError && err.kind === 'event-refused') {
 				if (op.kind === 'delete') {
 					const summary = fileRec?.[id]?.summary ?? null;
@@ -105,6 +112,7 @@ export async function executeCalendarOps(ctx: ExecuteOpsContext): Promise<boolea
 		}
 	}
 
+	if (isAborted()) return true;
 	if (hadInDoubt) {
 		ctx.onInDoubt();
 		return true;
