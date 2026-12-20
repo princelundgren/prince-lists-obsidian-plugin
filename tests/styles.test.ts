@@ -195,6 +195,13 @@ test('styles.css keeps mobile image overlay buttons at zero padding past Obsidia
 	expect(btn).toContain('padding: 0;');
 });
 
+test('styles.css sizes an embedded list\'s mobile New item button at 44 px with zero padding past Obsidian tablet button padding', () => {
+	const btn = styles.match(/\.princelists-is-mobile button\.princelists-block-new-item \{([^}]*)\}/)?.[1];
+	expect(btn).toContain('width: 44px;');
+	expect(btn).toContain('height: 44px;');
+	expect(btn).toContain('padding: 0;');
+});
+
 test('styles.css clips animating cards, aligns closing rows, and animates gallery modal entry/exit with reduced-motion opt-out', () => {
 	const animating = styles.match(/\.princelists-item\.princelists-card\.princelists-card-animating \{([^}]*)\}/)?.[1];
 	expect(animating).toContain('box-sizing: border-box;');
