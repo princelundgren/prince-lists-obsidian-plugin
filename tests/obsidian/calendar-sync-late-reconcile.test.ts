@@ -222,9 +222,11 @@ describe('CalendarSyncEngine reconciliation with late replies', () => {
 			expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBe(true);
 			expect(vi.getTimerCount()).toBe(1);
 
+			h.calls.length = 0;
 			lateCreate.resolve();
 			await vi.advanceTimersByTimeAsync(0);
 			await vi.advanceTimersByTimeAsync(60_000);
+			expect(h.calls).not.toContain('listEvents');
 			expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBeUndefined();
 			expect(vi.getTimerCount()).toBe(0);
 			h.engine.dispose();

@@ -305,6 +305,7 @@ export class CalendarSyncEngine {
 			}
 		}
 		const capturedSessionEpoch = this.sessionEpoch;
+		let inDoubtOnly = false;
 		const failed = await this.withActiveRecord(calendar.url, record, () => executeCalendarOps({
 			app: this.app,
 			provider,
@@ -320,7 +321,7 @@ export class CalendarSyncEngine {
 			onError: (err) => this.handleError(err),
 			onWriteAheadFailure: () => { this.failWriteAhead(); },
 			onInDoubt: () => {
-				this.clearHaltForRetry();
+				inDoubtOnly = true;
 				this.ensureRetryScheduled();
 			},
 			onLateReply: (event) => this.handleLateReply(event, calendar.url, capturedSessionEpoch),
@@ -331,7 +332,7 @@ export class CalendarSyncEngine {
 			}
 			return false;
 		}
-		if (!failed) {
+		if (!failed || inDoubtOnly) {
 			if (!saveCalendarRecord(this.app, record)) return this.failWriteAhead();
 			const reconcileInvalidated = needsFullReconcile
 				|| (isActiveCalendar && this.fullReconcileEpoch !== startReconcileEpoch);
@@ -669,6 +670,7 @@ export class CalendarSyncEngine {
 
 			record[path] ??= {};
 			const fileMap = new Map(ops.map((op) => [op.kind === 'delete' ? op.id : op.event.id, path]));
+			let inDoubtOnly = false;
 			const failed = await executeCalendarOps({
 				app: this.app,
 				provider,
@@ -683,10 +685,13 @@ export class CalendarSyncEngine {
 				onDeleteRefused: (summary) => this.notifyDeleteRefused(summary),
 				onError: (err) => this.handleError(err),
 				onWriteAheadFailure: () => { this.failWriteAhead(); },
-				onInDoubt: () => this.ensureRetryScheduled(),
+				onInDoubt: () => {
+					inDoubtOnly = true;
+					this.ensureRetryScheduled();
+				},
 				onLateReply: (event) => this.handleLateReply(event, calendar.url, capturedSessionEpoch),
 			});
-			if (failed || !this.canSync()) return false;
+			if ((failed && !inDoubtOnly) || !this.canSync()) return false;
 			didNetworkWork = true;
 			if (!isList && Object.keys(record[path] ?? {}).length === 0) {
 				delete record[path];
@@ -694,7 +699,11 @@ export class CalendarSyncEngine {
 			}
 		}
 		if (!this.canSync()) return false;
-		if (!hasAnyInDoubt(record) && !this.pendingFullReconcile && (didNetworkWork || isFullCheck)) {
+		if (hasAnyInDoubt(record)) {
+			if (forceDefaultHour) this.pendingForceDefaultHour = true;
+			return true;
+		}
+		if (!this.pendingFullReconcile && (didNetworkWork || isFullCheck)) {
 			this.outageNotified = false;
 			this.storageFailureNotified = false;
 			this.retryAttempt = 0;

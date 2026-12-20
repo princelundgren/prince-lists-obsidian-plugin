@@ -227,4 +227,25 @@ describe('CalendarSyncEngine late replies after timed-out requests', () => {
 		if (action === 'turnOff') expect(loadCalendarRecord(h.app)).toBeNull();
 		h.engine.dispose();
 	});
+
+	test('syncAll still syncs healthy sibling files when an earlier file has an unanswered timed-out request', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Hanging ⏳ 2026-12-05'));
+		const lateCreate = deferred<void>();
+		const origCreate = h.provider.createEvent.bind(h.provider);
+		h.provider.createEvent = async (url: string, ev: DesiredEvent) => {
+			if (ev.summary === 'Hanging') throw timeoutError(lateCreate.promise);
+			return origCreate(url, ev);
+		};
+
+		await h.engine.syncFile('Lists/Home.md');
+		h.files.set('Lists/Work.md', listText('- [ ] Healthy ⏳ 2026-12-06'));
+
+		await h.engine.syncAll();
+		expect(h.homeEntries()).toMatchObject([{ summary: 'Hanging', inDoubt: true }]);
+		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Work.md'] ?? {})).toMatchObject([{ summary: 'Healthy' }]);
+		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Work.md'] ?? {})[0]?.inDoubt).toBeUndefined();
+		expect(vi.getTimerCount()).toBe(1);
+		h.engine.dispose();
+	});
 });
