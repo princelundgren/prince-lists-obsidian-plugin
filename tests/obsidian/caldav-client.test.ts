@@ -443,4 +443,41 @@ describe('CalDavProvider', () => {
 		await expect(provider.createEvent('https://caldav.example.com/cal/princelists-1/', sampleEvent()))
 			.rejects.toMatchObject({ kind: 'transient' });
 	});
+
+	test('caps huge numeric and far-future HTTP-date Retry-After headers and ignores invalid values', async () => {
+		const provider = new CalDavProvider({
+			serverUrl: 'https://caldav.example.com/',
+			username: 'u',
+			password: 'p',
+		});
+		const calUrl = 'https://caldav.example.com/cal/princelists-1/';
+
+		mockRequestUrl.mockResolvedValueOnce({ status: 503, headers: { 'retry-after': '3000000' }, text: '' });
+		await expect(provider.createEvent(calUrl, sampleEvent())).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: 3_600_000,
+		});
+
+		mockRequestUrl.mockResolvedValueOnce({
+			status: 429,
+			headers: { 'retry-after': 'Wed, 01 Jan 3000 00:00:00 GMT' },
+			text: '',
+		});
+		await expect(provider.createEvent(calUrl, sampleEvent())).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: 3_600_000,
+		});
+
+		mockRequestUrl.mockResolvedValueOnce({ status: 429, headers: { 'retry-after': '-2050' }, text: '' });
+		await expect(provider.createEvent(calUrl, sampleEvent())).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: undefined,
+		});
+
+		mockRequestUrl.mockResolvedValueOnce({ status: 429, headers: { 'retry-after': '   ' }, text: '' });
+		await expect(provider.createEvent(calUrl, sampleEvent())).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: undefined,
+		});
+	});
 });

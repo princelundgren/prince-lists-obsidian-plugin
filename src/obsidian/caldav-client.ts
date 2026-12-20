@@ -8,6 +8,7 @@ import {
 	CalendarRequestError,
 	ensureTrailingSlash,
 	extractCalendarId,
+	parseRetryAfter,
 	type CalendarProvider,
 	type PrinceListsCalendar,
 	type UpdateEventOptions,
@@ -318,15 +319,6 @@ function mapUnknownError(err: unknown): CalendarRequestError {
 		return new CalendarRequestError('rate-limited', message);
 	}
 	return new CalendarRequestError('transient', message);
-}
-
-function parseRetryAfter(value: string | null): number | undefined {
-	if (!value) return undefined;
-	const seconds = Number(value);
-	if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1000);
-	const at = Date.parse(value);
-	if (!Number.isNaN(at)) return Math.max(0, at - Date.now());
-	return undefined;
 }
 
 function encodeBase64Utf8(text: string): string {

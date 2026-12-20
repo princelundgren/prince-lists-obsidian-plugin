@@ -165,6 +165,29 @@ describe('GoogleTokenManager', () => {
 			message: 'ECONNRESET',
 		});
 	});
+
+	it('caps huge numeric and far-future HTTP-date Retry-After headers during token refresh', async () => {
+		const nowMs = Date.parse('2026-12-05T12:00:00Z');
+		const secrets = memorySecrets({ [GOOGLE_REFRESH_TOKEN_SECRET_ID]: 'rt-1' });
+		const responses = [
+			new Response('{}', { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '3000000' } }),
+			new Response('{}', {
+				status: 429,
+				headers: { 'Content-Type': 'application/json', 'Retry-After': 'Wed, 01 Jan 3000 00:00:00 GMT' },
+			}),
+		];
+		const fetchFn = vi.fn(async () => responses.shift()!) as unknown as typeof fetch;
+		const manager = new GoogleTokenManager({ secrets, fetchFn, now: () => nowMs });
+
+		await expect(manager.getAccessToken()).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: 3_600_000,
+		});
+		await expect(manager.getAccessToken()).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: 3_600_000,
+		});
+	});
 });
 
 describe('GoogleAuthFlow', () => {

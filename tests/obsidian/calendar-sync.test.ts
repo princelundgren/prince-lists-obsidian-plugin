@@ -1901,4 +1901,55 @@ describe('CalendarSyncEngine', () => {
 		expect(getChosenCalendar(h.app)).not.toBeNull();
 		expect(loadCalendarRecord(h.app)).not.toBeNull();
 	});
+
+	test('caps huge, infinite, and NaN Retry-After delays before calling setTimeout', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-05'));
+		const setTimeoutSpy = vi.spyOn(window, 'setTimeout');
+		const lastDelay = () => setTimeoutSpy.mock.calls[setTimeoutSpy.mock.calls.length - 1]?.[1];
+
+		try {
+			// Exceeds signed 32-bit int max (~24.8 days), which would overflow setTimeout and loop immediately.
+			setTimeoutSpy.mockClear();
+			h.provider.nextError = new CalendarRequestError('rate-limited', '503', 3_000_000_000);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(lastDelay()).toBe(3_600_000);
+
+			h.provider.calls.length = 0;
+			await vi.advanceTimersByTimeAsync(3_599_999);
+			expect(h.provider.calls).toEqual([]);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(h.provider.calls).toEqual(['update:Retry me:normal']);
+			expect(h.provider.events.size).toBe(1);
+
+			// Positive Infinity caps to one hour as well.
+			setTimeoutSpy.mockClear();
+			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-06'));
+			h.provider.nextError = new CalendarRequestError('rate-limited', '429', Number.POSITIVE_INFINITY);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(lastDelay()).toBe(3_600_000);
+
+			h.provider.calls.length = 0;
+			await vi.advanceTimersByTimeAsync(3_599_999);
+			expect(h.provider.calls).toEqual([]);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(h.provider.calls).toEqual(['update:Retry me:normal']);
+
+			// NaN falls back to the 1-minute base backoff instead of firing immediately.
+			setTimeoutSpy.mockClear();
+			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-07'));
+			h.provider.nextError = new CalendarRequestError('rate-limited', '429', Number.NaN);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(lastDelay()).toBe(60_000);
+
+			h.provider.calls.length = 0;
+			await vi.advanceTimersByTimeAsync(59_999);
+			expect(h.provider.calls).toEqual([]);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(h.provider.calls).toEqual(['update:Retry me:normal']);
+		} finally {
+			h.engine.dispose();
+			setTimeoutSpy.mockRestore();
+		}
+	});
 });

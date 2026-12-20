@@ -238,7 +238,7 @@ talking directly to `https://www.googleapis.com/calendar/v3` through `createRequ
   `invalid_client` / `unauthorized_client` from `/token`, or `403 insufficientPermissions` ->
   `unauthorized`; `404`/`410` on the calendar itself -> `calendar-missing`;
   `403 rateLimitExceeded` / `userRateLimitExceeded`, `429`, or `503` -> `rate-limited` (using
-  `Retry-After` when present); other `4xx` on one event -> `event-refused`.
+  `Retry-After` when present, capped at one hour); other `4xx` on one event -> `event-refused`.
 
 ## Settings UI and devices
 

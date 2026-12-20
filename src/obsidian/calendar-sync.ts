@@ -3,7 +3,7 @@ import { diffFileEvents, diffServerEvents, type CalendarRecord, type SyncOp } fr
 import type { DesiredEvent } from '../core/calendar-items';
 import { isMarkerValue } from '../core/frontmatter';
 import { dayOf } from '../core/when';
-import { CalendarRequestError, type CalendarProvider } from './calendar-provider';
+import { CalendarRequestError, MAX_RETRY_DELAY_MS, type CalendarProvider } from './calendar-provider';
 import {
 	clearCalendarStorage,
 	getCalendarProvider,
@@ -628,7 +628,10 @@ export class CalendarSyncEngine {
 		if (this.disposed || this.halted !== null) return;
 		this.clearRetryTimer();
 		const base = RETRY_DELAYS_MS[Math.min(this.retryAttempt, RETRY_DELAYS_MS.length - 1)] as number;
-		const delay = retryAfterMs !== undefined ? Math.max(base, retryAfterMs) : base;
+		const requested = retryAfterMs !== undefined && !Number.isNaN(retryAfterMs)
+			? Math.max(base, retryAfterMs)
+			: base;
+		const delay = Math.min(requested, MAX_RETRY_DELAY_MS);
 		this.retryAttempt++;
 		this.retryTimer = window.setTimeout(() => {
 			this.retryTimer = null;
