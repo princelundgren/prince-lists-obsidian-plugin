@@ -122,6 +122,80 @@ describe('CalDavProvider', () => {
 		expect(mockRequestUrl).not.toHaveBeenCalled();
 	});
 
+	test.each([401, 403])('discover reports a sign-in the server answers with %i as rejected (#778)', async (status) => {
+		mockRequestUrl.mockResolvedValue({ status, headers: {}, text: '' });
+		const provider = new CalDavProvider({
+			serverUrl: 'https://caldav.icloud.com/',
+			username: 'user@example.com',
+			password: 'wrong-password',
+		});
+		await expect(provider.discover()).rejects.toMatchObject({
+			kind: 'unauthorized',
+			message: 'Calendar sign-in was rejected. Check your user name and app password.',
+		});
+	});
+
+	test.each<{ name: string; reply: MockResponse }>([
+		{ name: 'a missing page', reply: { status: 404, headers: {}, text: '' } },
+		{ name: 'a server error', reply: { status: 500, headers: {}, text: '' } },
+		{ name: 'a web page', reply: { status: 200, headers: { 'content-type': 'text/html' }, text: '<html></html>' } },
+	])('discover says what to check when the server answers with $name (#778)', async ({ reply }) => {
+		mockRequestUrl.mockResolvedValue(reply);
+		const provider = new CalDavProvider({
+			serverUrl: 'https://caldav.example.com/',
+			username: 'u',
+			password: 'p',
+		});
+		await expect(provider.discover()).rejects.toMatchObject({
+			kind: 'transient',
+			message: `Couldn't find your calendars on this server (${reply.status}). Check your sign-in details, or try again later.`,
+		});
+	});
+
+	test('discover reports an unreachable server as that, not as a rejected sign-in (#778)', async () => {
+		mockRequestUrl.mockRejectedValue(new Error('net::ERR_INTERNET_DISCONNECTED'));
+		const provider = new CalDavProvider({
+			serverUrl: 'https://caldav.example.com/',
+			username: 'u',
+			password: 'p',
+		});
+		await expect(provider.discover()).rejects.toMatchObject({
+			kind: 'transient',
+			message: 'net::ERR_INTERNET_DISCONNECTED',
+		});
+	});
+
+	test('discover reports a connection lost after a 403 as that, not as a rejected sign-in (#778)', async () => {
+		mockRequestUrl.mockResolvedValueOnce({ status: 403, headers: {}, text: '' });
+		mockRequestUrl.mockRejectedValue(new Error('net::ERR_INTERNET_DISCONNECTED'));
+		const provider = new CalDavProvider({
+			serverUrl: 'https://caldav.example.com/',
+			username: 'u',
+			password: 'p',
+		});
+		await expect(provider.discover()).rejects.toMatchObject({
+			kind: 'transient',
+			message: 'net::ERR_INTERNET_DISCONNECTED',
+		});
+	});
+
+	test.each([
+		{ status: 401, kind: 'unauthorized', message: 'Calendar sign-in was rejected. Check your user name and app password.' },
+		{ status: 403, kind: 'unauthorized', message: 'Calendar sign-in was rejected. Check your user name and app password.' },
+		{ status: 404, kind: 'transient', message: "Couldn't find your calendars on this server (404). Check your sign-in details, or try again later." },
+	])('discover explains a $status from the account page it was sent to (#778)', async ({ status, kind, message }) => {
+		mockRequestUrl.mockImplementation((req) => {
+			if (new URL(req.url).pathname === '/123/principal/') return { status, headers: {}, text: '' };
+			return { status: 207, headers: XML_HEADERS, text: PRINCIPAL_XML };
+		});
+		const provider = new CalDavProvider({
+			serverUrl: 'https://caldav.example.com/',
+			username: 'u',
+			password: 'p',
+		});
+		await expect(provider.discover()).rejects.toMatchObject({ kind, message });
+	});
+
 	test('MKCALENDAR creates a VEVENT-only calendar whose id matches extractCalendarId', async () => {
 		let mkBody = '';
 		mockRequestUrl.mockImplementation((req) => {
@@ -368,5 +442,42 @@ describe('CalDavProvider', () => {
 		mockRequestUrl.mockResolvedValueOnce({ status: 0, headers: {}, text: '' });
 		await expect(provider.createEvent('https://caldav.example.com/cal/princelists-1/', sampleEvent()))
 			.rejects.toMatchObject({ kind: 'transient' });
+	});
+
+	test('caps huge numeric and far-future HTTP-date Retry-After headers and ignores invalid values', async () => {
+		const provider = new CalDavProvider({
+			serverUrl: 'https://caldav.example.com/',
+			username: 'u',
+			password: 'p',
+		});
+		const calUrl = 'https://caldav.example.com/cal/princelists-1/';
+
+		mockRequestUrl.mockResolvedValueOnce({ status: 503, headers: { 'retry-after': '3000000' }, text: '' });
+		await expect(provider.createEvent(calUrl, sampleEvent())).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: 3_600_000,
+		});
+
+		mockRequestUrl.mockResolvedValueOnce({
+			status: 429,
+			headers: { 'retry-after': 'Wed, 01 Jan 3000 00:00:00 GMT' },
+			text: '',
+		});
+		await expect(provider.createEvent(calUrl, sampleEvent())).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: 3_600_000,
+		});
+
+		mockRequestUrl.mockResolvedValueOnce({ status: 429, headers: { 'retry-after': '-2050' }, text: '' });
+		await expect(provider.createEvent(calUrl, sampleEvent())).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: undefined,
+		});
+
+		mockRequestUrl.mockResolvedValueOnce({ status: 429, headers: { 'retry-after': '   ' }, text: '' });
+		await expect(provider.createEvent(calUrl, sampleEvent())).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: undefined,
+		});
 	});
 });

@@ -1,3 +1,5 @@
+import { markdownImageParts } from './markdown-images';
+
 /** Where a Markdown link's address leads, as Obsidian draws it in a note. */
 export type LinkTarget =
 	| { kind: 'web'; href: string }
@@ -15,8 +17,7 @@ const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const UNSAFE_SCHEME = /^(javascript|vbscript|data):/i;
 const SIZE = /^\d+(x\d+)?$/;
 const WEB_ADDRESS = /^https?:/i;
-const WIKI_EMBED = /^!\[\[([^|\]]*)(?:\|([^\]]*))?\]\]$/;
-const MARKDOWN_IMAGE = /^!\[([^\]]*)\](\(.*\))$/;
+const WIKI_EMBED = /^!\[\[([^[\]|]*)(?:\|([^[\]]*))?\]\]$/;
 
 /** The target of `address`, a Markdown link's address as typed, `<…>` included. */
 export function linkTarget(address: string): LinkTarget {
@@ -42,11 +43,8 @@ export function isWebAddress(href: string): boolean {
  */
 export function pictureLook(markdown: string): PictureLook {
 	const wiki = WIKI_EMBED.exec(markdown);
-	const text = wiki ? (wiki[2] ?? '') : (MARKDOWN_IMAGE.exec(markdown)?.[1] ?? '');
-	const bar = text.lastIndexOf('|');
-	const last = text.slice(bar + 1);
-	const size = SIZE.test(last) ? last : null;
-	const caption = size === null ? text : text.slice(0, Math.max(bar, 0));
+	const text = wiki ? (wiki[2] ?? '') : (markdownImageParts(markdown)?.alt ?? '');
+	const { caption, size } = splitTrailingSize(text, !wiki);
 	return { alt: caption || (wiki ? (wiki[1] ?? null) : null), size };
 }
 
@@ -61,24 +59,36 @@ export function setPictureSize(markdown: string, width: number | null): string {
 	const wiki = WIKI_EMBED.exec(markdown);
 	if (wiki) {
 		const path = wiki[1] ?? '';
-		const caption = stripTrailingSize(wiki[2] ?? '');
+		const { caption } = splitTrailingSize(wiki[2] ?? '', false);
 		const parts = [path];
 		if (caption) parts.push(caption);
 		if (rounded) parts.push(rounded);
 		return `![[${parts.join('|')}]]`;
 	}
-	const md = MARKDOWN_IMAGE.exec(markdown);
+	const md = markdownImageParts(markdown);
 	if (md) {
-		const caption = stripTrailingSize(md[1] ?? '');
-		const rest = md[2] ?? '';
-		const nextAlt = rounded ? (caption ? `${caption}|${rounded}` : rounded) : caption;
-		return `![${nextAlt}]${rest}`;
+		const { caption, sep } = splitTrailingSize(md.alt, true);
+		const nextAlt = rounded ? (caption ? `${caption}${sep}${rounded}` : rounded) : caption;
+		const next = `![${nextAlt}]${md.rest}`;
+		if (!rounded && !markdownImageParts(next) && caption.startsWith('[') && caption.endsWith(']')) {
+			return `![\\[${caption.slice(1, -1)}\\]]${md.rest}`;
+		}
+		return next;
 	}
 	return markdown;
 }
 
-function stripTrailingSize(text: string): string {
+function splitTrailingSize(text: string, allowEscapedBar: boolean): { caption: string; size: string | null; sep: string } {
 	const bar = text.lastIndexOf('|');
 	const last = text.slice(bar + 1);
-	return SIZE.test(last) ? text.slice(0, Math.max(bar, 0)) : text;
+	if (!SIZE.test(last)) return { caption: text, size: null, sep: '|' };
+	const isEscaped = allowEscapedBar && bar > 0 && hasOddBackslashesBefore(text, bar);
+	const caption = text.slice(0, Math.max(bar - (isEscaped ? 1 : 0), 0));
+	return { caption, size: last, sep: isEscaped ? '\\|' : '|' };
+}
+
+function hasOddBackslashesBefore(text: string, index: number): boolean {
+	let count = 0;
+	for (let i = index - 1; i >= 0 && text[i] === '\\'; i--) count++;
+	return count % 2 === 1;
 }

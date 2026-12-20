@@ -1,4 +1,4 @@
-import { CalendarRequestError } from './calendar-provider';
+import { CalendarRequestError, parseRetryAfter } from './calendar-provider';
 
 export const GOOGLE_CALENDAR_API_ORIGIN = 'https://www.googleapis.com';
 export const GOOGLE_CALENDAR_API_BASE = `${GOOGLE_CALENDAR_API_ORIGIN}/calendar/v3`;
@@ -131,13 +131,4 @@ function extractGoogleErrorReasons(data: Record<string, unknown> | null): string
 		}
 	}
 	return reasons;
-}
-
-function parseRetryAfter(value: string | null): number | undefined {
-	const trimmed = value?.trim();
-	if (!trimmed) return undefined;
-	if (/^\d+(?:\.\d+)?$/.test(trimmed)) return Math.round(Number(trimmed) * 1000);
-	const at = Date.parse(trimmed);
-	if (!Number.isNaN(at)) return Math.max(0, at - Date.now());
-	return undefined;
 }

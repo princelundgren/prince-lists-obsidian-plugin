@@ -18,6 +18,7 @@ permissions: {}
 jobs:
     verify:
         runs-on: ubuntu-latest
+        timeout-minutes: 10
         permissions:
             contents: read
         steps:
@@ -32,7 +33,86 @@ jobs:
 
             - name: Run OAuth proxy tests
               working-directory: infra/proxy
-              run: node --test "src/*.test.ts"
+              run: node --test "src/**/*.test.ts"
+
+            - name: Build container image
+              run: docker build --platform linux/amd64 -t princelists-oauth-proxy:verify infra/proxy
+
+            - name: Smoke-test container image
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  IMAGE_TAG="princelists-oauth-proxy:verify"
+
+                  docker run --rm \
+                      --network=none \
+                      --read-only \
+                      --cap-drop=ALL \
+                      --security-opt=no-new-privileges:true \
+                      --entrypoint node \
+                      "$IMAGE_TAG" \
+                      --input-type=module \
+                      -e '
+                          import fs from "node:fs";
+                          if (typeof process.getuid !== "function" || process.getuid() === 0) {
+                              console.error("Container must not run as root");
+                              process.exit(1);
+                          }
+                          const testFiles = fs
+                              .readdirSync("/app", { recursive: true })
+                              .filter((f) => /\.(?:test|spec)\./.test(String(f)));
+                          if (testFiles.length > 0) {
+                              console.error("Test files found in image:", testFiles.join(", "));
+                              process.exit(1);
+                          }
+                      '
+
+                  CONTAINER_ID=""
+                  cleanup() {
+                      if [ -n "$CONTAINER_ID" ]; then
+                          docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true
+                      fi
+                  }
+                  trap cleanup EXIT
+
+                  CONTAINER_ID="$(docker run -d \
+                      --read-only \
+                      --cap-drop=ALL \
+                      --security-opt=no-new-privileges:true \
+                      -p 127.0.0.1::8080 \
+                      -e GOOGLE_CLIENT_ID=smoke-test-id \
+                      -e GOOGLE_CLIENT_SECRET=smoke-test-placeholder \
+                      -e CALLBACK_URL=https://auth.example.com/oauth/google/callback \
+                      "$IMAGE_TAG")"
+
+                  LAST_STATUS=""
+                  HEALTHY=false
+                  for _ in $(seq 1 50); do
+                      STATE="$(docker inspect --format='{{.State.Running}}' "$CONTAINER_ID")"
+                      if [ "$STATE" != "true" ]; then
+                          echo "::error::OAuth proxy container exited before becoming healthy"
+                          docker logs "$CONTAINER_ID" || true
+                          exit 1
+                      fi
+                      HOST_ADDR="$(docker port "$CONTAINER_ID" 8080/tcp 2>/dev/null | head -n 1 || true)"
+                      if [[ "$HOST_ADDR" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
+                          if RESPONSE="$(curl --silent --noproxy '*' --max-time 2 -w '\n%{http_code}' "http://${HOST_ADDR}/health" 2>/dev/null)"; then
+                              LAST_STATUS="${RESPONSE##*$'\n'}"
+                              BODY="${RESPONSE%$'\n'*}"
+                              if [ "$LAST_STATUS" = "200" ] && [ "$BODY" = "ok" ]; then
+                                  HEALTHY=true
+                                  break
+                              fi
+                          fi
+                      fi
+                      sleep 0.2
+                  done
+
+                  if [ "$HEALTHY" != "true" ]; then
+                      echo "::error::OAuth proxy container did not pass /health check (expected HTTP 200 with body 'ok'; last HTTP status: ${LAST_STATUS:-none})"
+                      docker logs "$CONTAINER_ID" || true
+                      exit 1
+                  fi
 
             - name: Set up OpenTofu
               uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2

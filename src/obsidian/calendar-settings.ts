@@ -444,7 +444,7 @@ export function calendarSettingItems(
 					const hasDraft = Boolean(state.draftPassword);
 					const locked = state.busyAction === 'testing' || state.busyAction === 'saving';
 					if (inputEl) {
-						if (!hasDraft) inputEl.value = '';
+						inputEl.value = state.draftPassword ?? '';
 						inputEl.disabled = locked;
 					}
 					if (clearBtn) clearBtn.disabled = locked;
