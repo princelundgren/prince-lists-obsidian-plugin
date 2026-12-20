@@ -133,9 +133,10 @@ describe('send-all-reminders-again command', () => {
 		expect(cmd?.checkCallback?.(false)).toBe(true);
 		expect(sendAllSpy).toHaveBeenCalledTimes(1);
 
-		// Turned off again: immediately hidden
+		// Turned off again: immediately hidden and executing is a no-op
 		setCalendarEnabled(app, false);
 		expect(cmd?.checkCallback?.(true)).toBe(false);
+		expect(cmd?.checkCallback?.(false)).toBe(false);
 		expect(sendAllSpy).toHaveBeenCalledTimes(1);
 	});
 });
