@@ -326,12 +326,14 @@ AGENTS.md's dependency rule: this design names both packages, and the plan's tas
   alias "Default reminder time") sits at the top of the section. Below it, progressive disclosure
   replaces an on/off toggle: while disconnected, one **Calendar sync** row shows a **Connect
   calendar** button; clicking it expands the guided setup — a **Calendar service** dropdown
-  **(owner, 2026-12-03)** with four choices (**Apple iCloud Calendar** default, **Fastmail**,
-  **Nextcloud**, **Custom CalDAV server**, hiding and auto-filling preset URLs for iCloud and
-  Fastmail, showing `Server URL` for Nextcloud and Custom), the user name field, a write-only
-  `<input type="password">` backed per service by `app.secretStorage` (`princelists-caldav-<provider>`,
-  never read back into the DOM and never using `SettingSecretControl`'s manual ID picker; **owner,
-  2026-12-04**), and a **Cancel / Test / Save** footer. A password typed but not yet saved stays in
+  **(owner, 2026-12-03)** with five choices (**Apple iCloud Calendar** default, **Google Calendar**,
+  **Fastmail**, **Nextcloud**, **Custom CalDAV server**; hiding and auto-filling preset URLs for
+  iCloud and Fastmail, showing `Server URL` for Nextcloud and Custom, and using the OAuth flow in
+  the [Google Calendar design](2026-12-04-google-calendar-design.md) for Google). For CalDAV
+  services, it also shows the user name field, a write-only `<input type="password">` backed per
+  service by `app.secretStorage` (`princelists-caldav-<provider>`, never read back into the DOM and
+  never using `SettingSecretControl`'s manual ID picker; **owner, 2026-12-04**),
+  and a **Cancel / Test / Save** footer. A password typed but not yet saved stays in
   its field, masked, through **Test** and a failed **Save** **(call)**. When the server refuses the
   sign-in, both say it was rejected and name the user name and app password; iCloud answers a wrong
   sign-in with 401 or 403 **(call)**. Once connected, credentials collapse behind one
