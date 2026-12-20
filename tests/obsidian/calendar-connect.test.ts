@@ -18,7 +18,6 @@ vi.mock('../../src/view/calendar-modals', () => ({
 	askFirstSignInDiff: () => mockFirstSignInDiff(),
 	showCalendarCreated: (app: App, calendarName: string, providerName: string) => mockShowCreated(app, calendarName, providerName),
 }));
-
 vi.mock('obsidian', () => ({ Notice: vi.fn() }));
 
 const CREATED_CAL: PrinceListsCalendar = { url: 'https://cal.example.com/princelists-new/', id: 'princelists-new', displayName: 'PrinceLists – Demo' };
@@ -72,25 +71,27 @@ beforeEach(() => {
 describe('connectCalendarProvider created-calendar cleanup (#743)', () => {
 	test('deletes newly created calendar when inspectFirstSignIn throws or returns aborted while not disposed', async () => {
 		const app = makeApp();
-		const { provider, deleteCalendar } = makeProvider({ listPrinceListsCalendars: vi.fn(async () => [EXISTING_CAL]) });
-		mockChooseCalendar.mockResolvedValueOnce('create');
+		const order: string[] = [];
 		const notices: string[] = [];
+		const deleteSpy = vi.fn(async () => { order.push('deleteCalendar'); });
+		const { provider } = makeProvider({ listPrinceListsCalendars: vi.fn(async () => [EXISTING_CAL]), deleteCalendar: deleteSpy });
+		mockChooseCalendar.mockResolvedValueOnce('create');
 		const engine = makeEngine({ inspectFirstSignIn: vi.fn(async () => { throw new Error('REPORT failed'); }) });
 
 		expect(await connectCalendarProvider({
-			app, syncEngine: engine, provider, providerPreset: 'icloud', notify: (m) => notices.push(m),
+			app, syncEngine: engine, provider, providerPreset: 'icloud',
+			notify: (m) => { order.push('notify'); notices.push(m); },
 		})).toBe(false);
-		expect(deleteCalendar).toHaveBeenCalledTimes(1);
-		expect(deleteCalendar).toHaveBeenCalledWith(CREATED_CAL.url);
+		expect(deleteSpy).toHaveBeenCalledTimes(1);
+		expect(deleteSpy).toHaveBeenCalledWith(CREATED_CAL.url);
+		expect(order).toEqual(['deleteCalendar', 'notify']);
 		expect(notices).toEqual(['REPORT failed']);
 		expect(isCalendarEnabled(app)).toBe(false);
 		expect(getChosenCalendar(app)).toBeNull();
 
 		const aborted = makeProvider();
 		const abortedNotices: string[] = [];
-		const abortedEngine = makeEngine({
-			inspectFirstSignIn: vi.fn(async () => ({ ops: [], desiredByFile: new Map(), aborted: true })),
-		});
+		const abortedEngine = makeEngine({ inspectFirstSignIn: vi.fn(async () => ({ ops: [], desiredByFile: new Map(), aborted: true })) });
 		expect(await connectCalendarProvider({
 			app: makeApp(), syncEngine: abortedEngine, provider: aborted.provider, providerPreset: 'icloud', notify: (m) => abortedNotices.push(m),
 		})).toBe(false);
@@ -99,7 +100,7 @@ describe('connectCalendarProvider created-calendar cleanup (#743)', () => {
 		expect(abortedNotices).toEqual([]);
 	});
 
-	test.each(['returns-false', 'throws'] as const)('deletes newly created calendar once before rollback when applyFirstSignIn %s', async (mode) => {
+	test.each(['returns-false', 'throws'] as const)('restores local record before deleteCalendar and runs onRollback after when applyFirstSignIn %s', async (mode) => {
 		const app = makeApp();
 		setCalendarProvider(app, 'google');
 		setCalendarEnabled(app, true);
@@ -109,10 +110,24 @@ describe('connectCalendarProvider created-calendar cleanup (#743)', () => {
 
 		const order: string[] = [];
 		const notices: string[] = [];
-		const deleteSpy = vi.fn(async () => { order.push('deleteCalendar'); });
+		let recordDuringDelete: unknown;
+		let tzDuringDelete: string | null = null;
+		const deleteSpy = vi.fn(async () => {
+			order.push('deleteCalendar');
+			recordDuringDelete = loadCalendarRecord(app);
+			tzDuringDelete = getCalendarTimeZone(app);
+		});
 		const { provider } = makeProvider({ deleteCalendar: deleteSpy });
+		const restorePending = vi.fn();
+		let drainCalls = 0;
 		const engine = makeEngine({
-			applyFirstSignIn: vi.fn(async () => { if (mode === 'throws') throw new Error('PUT failed'); return false; }),
+			pauseAndDrain: vi.fn(async () => ({ fullReconcile: false, forceDefaultHour: ++drainCalls === 2 })),
+			restorePending,
+			applyFirstSignIn: vi.fn(async () => {
+				saveCalendarRecord(app, { 'Lists/Candidate.md': {} });
+				if (mode === 'throws') throw new Error('PUT failed');
+				return false;
+			}),
 		});
 
 		expect(await connectCalendarProvider({
@@ -122,8 +137,9 @@ describe('connectCalendarProvider created-calendar cleanup (#743)', () => {
 		expect(deleteSpy).toHaveBeenCalledTimes(1);
 		expect(deleteSpy).toHaveBeenCalledWith(CREATED_CAL.url);
 		expect(order).toEqual(['deleteCalendar', 'onRollback']);
-		expect(getCalendarTimeZone(app)).toBe('America/New_York');
-		expect(loadCalendarRecord(app)).toEqual({ 'Lists/Home.md': {} });
+		expect(recordDuringDelete).toEqual({ 'Lists/Home.md': {} });
+		expect(tzDuringDelete).toBe('America/New_York');
+		expect(restorePending).toHaveBeenCalledWith({ fullReconcile: false, forceDefaultHour: true });
 		expect(notices).toEqual([mode === 'throws' ? 'PUT failed' : "Couldn't finish syncing calendar reminders."]);
 	});
 
@@ -180,9 +196,7 @@ describe('connectCalendarProvider created-calendar cleanup (#743)', () => {
 			const notices: string[] = [];
 			const deleteSpy = vi.fn(async () => { throw new Error('Delete failed'); });
 			const { provider } = makeProvider({ deleteCalendar: deleteSpy });
-			const engine = makeEngine({
-				applyFirstSignIn: vi.fn(async () => { if (mode === 'throws') throw new Error('Original sync error'); return false; }),
-			});
+			const engine = makeEngine({ applyFirstSignIn: vi.fn(async () => { if (mode === 'throws') throw new Error('Original sync error'); return false; }) });
 
 			expect(await connectCalendarProvider({
 				app: makeApp(), syncEngine: engine, provider, providerPreset: 'icloud', onRollback, notify: (m) => notices.push(m),
@@ -206,20 +220,22 @@ describe('connectCalendarProvider created-calendar cleanup (#743)', () => {
 			}),
 			applyFirstSignIn: vi.fn(async () => { if (stage === 'during-apply') { disposed = true; return false; } return true; }),
 		});
-		expect(await connectCalendarProvider({
-			app: makeApp(), syncEngine: engine, provider, providerPreset: 'icloud', notify: () => {},
-		})).toBe(false);
+		expect(await connectCalendarProvider({ app: makeApp(), syncEngine: engine, provider, providerPreset: 'icloud', notify: () => {} })).toBe(false);
 		expect(deleteCalendar).not.toHaveBeenCalled();
 	});
 
-	test('deletes newly created calendar when aborted during pauseAndDrain or after applyFirstSignIn while not disposed', async () => {
-		for (const stage of ['pauseAndDrain', 'after-apply'] as const) {
+	test('deletes newly created calendar when aborted after createCalendar, during pauseAndDrain, or after applyFirstSignIn while not disposed', async () => {
+		for (const stage of ['after-create', 'pauseAndDrain', 'after-apply'] as const) {
 			let aborted = false;
 			const order: string[] = [];
 			const deleteSpy = vi.fn(async () => { order.push('deleteCalendar'); });
-			const { provider } = makeProvider({ deleteCalendar: deleteSpy });
+			const { provider } = makeProvider({
+				createCalendar: vi.fn(async () => { if (stage === 'after-create') aborted = true; return CREATED_CAL; }),
+				deleteCalendar: deleteSpy,
+			});
 			const engine = makeEngine({
 				isAborted: vi.fn(() => aborted),
+				waitForTurnOff: vi.fn(async () => { order.push('waitForTurnOff'); }),
 				pauseAndDrain: vi.fn(async () => { if (stage === 'pauseAndDrain') aborted = true; return { fullReconcile: false, forceDefaultHour: false }; }),
 				applyFirstSignIn: vi.fn(async () => { if (stage === 'after-apply') aborted = true; return true; }),
 			});
@@ -228,7 +244,8 @@ describe('connectCalendarProvider created-calendar cleanup (#743)', () => {
 				onRollback: () => { order.push('onRollback'); }, notify: () => {},
 			})).toBe(false);
 			expect(deleteSpy).toHaveBeenCalledTimes(1);
-			if (stage === 'after-apply') expect(order).toEqual(['deleteCalendar', 'onRollback']);
+			if (stage === 'pauseAndDrain') expect(order).toEqual(['deleteCalendar', 'waitForTurnOff']);
+			if (stage === 'after-apply') expect(order).toEqual(['deleteCalendar', 'waitForTurnOff', 'waitForTurnOff', 'onRollback']);
 		}
 	});
 
@@ -244,9 +261,7 @@ describe('connectCalendarProvider created-calendar cleanup (#743)', () => {
 				}),
 				applyFirstSignIn: vi.fn(async () => { if (path === 'apply-throws') throw new Error('boom'); return path !== 'apply-false'; }),
 			});
-			expect(await connectCalendarProvider({
-				app: makeApp(), syncEngine: engine, provider, providerPreset: 'icloud', notify: () => {},
-			})).toBe(false);
+			expect(await connectCalendarProvider({ app: makeApp(), syncEngine: engine, provider, providerPreset: 'icloud', notify: () => {} })).toBe(false);
 			expect(deleteCalendar).not.toHaveBeenCalled();
 		}
 
@@ -261,9 +276,7 @@ describe('connectCalendarProvider created-calendar cleanup (#743)', () => {
 		const committedApp = makeApp();
 		const committed = makeProvider();
 		mockShowCreated.mockRejectedValueOnce(new Error('Modal failed'));
-		expect(await connectCalendarProvider({
-			app: committedApp, syncEngine: makeEngine(), provider: committed.provider, providerPreset: 'icloud', notify: () => {},
-		})).toBe(false);
+		expect(await connectCalendarProvider({ app: committedApp, syncEngine: makeEngine(), provider: committed.provider, providerPreset: 'icloud', notify: () => {} })).toBe(false);
 		expect(getChosenCalendar(committedApp)?.url).toBe(CREATED_CAL.url);
 		expect(committed.deleteCalendar).not.toHaveBeenCalled();
 	});

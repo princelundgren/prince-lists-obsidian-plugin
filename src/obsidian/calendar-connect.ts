@@ -117,6 +117,15 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 		}
 		syncEngine.resetHalt();
 		const rollback = async (): Promise<void> => {
+			let preCleanupForceDefaultHour = false;
+			if (createdCalendarUrl && !syncEngine.isAborted(startEpoch)) {
+				const preCleanupPending = await syncEngine.pauseAndDrain();
+				preCleanupForceDefaultHour = preCleanupPending.forceDefaultHour;
+				if (!syncEngine.isAborted(startEpoch) && isCalendarEnabled(app)) {
+					saveCalendarRecord(app, previousRecord);
+					if (switchingGoogleCalendar) setCalendarTimeZone(app, previousTimeZone);
+				}
+			}
 			await cleanupCreatedCalendar();
 			await syncEngine.waitForTurnOff();
 			const rollbackPending = await syncEngine.pauseAndDrain();
@@ -134,7 +143,7 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 				const aborted = syncEngine.isAborted(startEpoch);
 				syncEngine.restorePending({
 					fullReconcile: savedPending.fullReconcile || (aborted && rollbackPending.fullReconcile),
-					forceDefaultHour: savedPending.forceDefaultHour || rollbackPending.forceDefaultHour,
+					forceDefaultHour: savedPending.forceDefaultHour || preCleanupForceDefaultHour || rollbackPending.forceDefaultHour,
 				});
 				void syncEngine.syncAll();
 			}
