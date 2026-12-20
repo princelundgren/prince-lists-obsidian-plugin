@@ -122,10 +122,65 @@ function makeEngine(turnOffResult = true): CalendarSyncEngine {
 		turnOff: vi.fn(async () => turnOffResult),
 		sendAllAgain: vi.fn(async () => {}),
 		resetHalt: vi.fn(),
-		pauseAndDrain: vi.fn(async () => {}),
+		pauseAndDrain: vi.fn(async () => ({ fullReconcile: false, forceDefaultHour: false })),
+		restorePending: vi.fn(),
+		waitForTurnOff: vi.fn(async () => {}),
+		getStopEpoch: vi.fn(() => 0),
+		isDisposed: vi.fn(() => false),
+		isAborted: vi.fn(() => false),
 		inspectFirstSignIn: vi.fn(async () => ({ ops: [], desiredByFile: new Map() })),
 		applyFirstSignIn: vi.fn(async () => true),
 	} as unknown as CalendarSyncEngine;
+}
+
+function renderCalDavSetup(app: App, engine: CalendarSyncEngine, refresh: () => void, state: CalendarSettingsState) {
+	const items = calendarSettingItems(app, engine, refresh, state);
+	const passwordItem = items.find((i) => 'name' in i && i.name === 'App password');
+	const footerItem = items.find((i) => 'name' in i && i.name === '' && (!('visible' in i) || (typeof i.visible === 'function' ? i.visible() : i.visible !== false)));
+	const settingEl = document.createElement('div');
+	settingEl.addClass = (...cls: string[]) => settingEl.classList.add(...cls);
+	let inputEl!: HTMLInputElement;
+	let clearBtnEl!: HTMLButtonElement;
+	let onClear: (() => void) | undefined;
+	if (passwordItem && 'render' in passwordItem && passwordItem.render) {
+		passwordItem.render({
+			settingEl,
+			setDesc: () => {},
+			addText: (cb: (t: { inputEl: HTMLInputElement }) => void) => {
+				inputEl = document.createElement('input');
+				inputEl.addClass = (...cls: string[]) => inputEl.classList.add(...cls);
+				cb({ inputEl });
+			},
+			addButton: (cb: (b: unknown) => void) => {
+				clearBtnEl = document.createElement('button');
+				clearBtnEl.addClass = (...cls: string[]) => clearBtnEl.classList.add(...cls);
+				const btn = {
+					buttonEl: clearBtnEl,
+					setButtonText: () => btn,
+					onClick: (fn: () => void) => { onClear = fn; return btn; },
+				};
+				cb(btn);
+			},
+		} as never, {} as never);
+	}
+	const footerButtons: { text: string; onClick?: () => void }[] = [];
+	if (footerItem && 'render' in footerItem && footerItem.render) {
+		footerItem.render({
+			setDesc: () => {},
+			addButton: (cb: (b: unknown) => void) => {
+				const entry: { text: string; onClick?: () => void } = { text: '' };
+				const btn = {
+					setButtonText: (t: string) => { entry.text = t; return btn; },
+					setDisabled: () => btn,
+					setCta: () => btn,
+					onClick: (fn: () => void) => { entry.onClick = fn; return btn; },
+				};
+				cb(btn);
+				footerButtons.push(entry);
+			},
+		} as never, {} as never);
+	}
+	return { inputEl, clearBtnEl, onClear, footerButtons };
 }
 
 beforeEach(() => {
@@ -851,55 +906,7 @@ describe('calendar settings presets and storage routing', () => {
 			draftUsername: 'first@example.com',
 		};
 
-		const renderPasswordAndFooter = () => {
-			const items = calendarSettingItems(app, engine, refresh, state);
-			const passwordItem = items.find((i) => 'name' in i && i.name === 'App password');
-			const footerItem = items.find((i) => 'name' in i && i.name === '' && (!('visible' in i) || (typeof i.visible === 'function' ? i.visible() : i.visible !== false)));
-			const settingEl = document.createElement('div');
-			settingEl.addClass = (...cls: string[]) => settingEl.classList.add(...cls);
-			let inputEl!: HTMLInputElement;
-			let clearBtnEl!: HTMLButtonElement;
-			let onClear: (() => void) | undefined;
-			if (passwordItem && 'render' in passwordItem && passwordItem.render) {
-				passwordItem.render({
-					settingEl,
-					setDesc: () => {},
-					addText: (cb: (t: { inputEl: HTMLInputElement }) => void) => {
-						inputEl = document.createElement('input');
-						inputEl.addClass = (...cls: string[]) => inputEl.classList.add(...cls);
-						cb({ inputEl });
-					},
-					addButton: (cb: (b: unknown) => void) => {
-						clearBtnEl = document.createElement('button');
-						clearBtnEl.addClass = (...cls: string[]) => clearBtnEl.classList.add(...cls);
-						const btn = {
-							buttonEl: clearBtnEl,
-							setButtonText: () => btn,
-							onClick: (fn: () => void) => { onClear = fn; return btn; },
-						};
-						cb(btn);
-					},
-				} as never, {} as never);
-			}
-			const footerButtons: { text: string; onClick?: () => void }[] = [];
-			if (footerItem && 'render' in footerItem && footerItem.render) {
-				footerItem.render({
-					setDesc: () => {},
-					addButton: (cb: (b: unknown) => void) => {
-						const entry: { text: string; onClick?: () => void } = { text: '' };
-						const btn = {
-							setButtonText: (t: string) => { entry.text = t; return btn; },
-							setDisabled: () => btn,
-							setCta: () => btn,
-							onClick: (fn: () => void) => { entry.onClick = fn; return btn; },
-						};
-						cb(btn);
-						footerButtons.push(entry);
-					},
-				} as never, {} as never);
-			}
-			return { inputEl, clearBtnEl, onClear, footerButtons };
-		};
+		const renderPasswordAndFooter = () => renderCalDavSetup(app, engine, refresh, state);
 
 		// 1. Type a new password, blur, then Cancel: secret store stays untouched and field stays write-only.
 		const ui1 = renderPasswordAndFooter();
@@ -983,6 +990,49 @@ describe('calendar settings presets and storage routing', () => {
 		expect(state.draftPasswordCleared).toBe(false);
 		expect(ui3.inputEl.disabled).toBe(false);
 		expect(ui3.clearBtnEl.disabled).toBe(false);
+	});
+
+	test.each([
+		['succeeds', () => mockDiscover.mockResolvedValue(undefined)],
+		['fails', () => mockDiscover.mockRejectedValue(new Error('Network down'))],
+	])('a typed app password survives a Test that %s and a failed Save, and is stored by the Save that connects', async (_outcome, arrangeServer) => {
+		const app = makeApp();
+		const state: CalendarSettingsState = {
+			editingAccount: true,
+			selectedProvider: 'icloud',
+			draftServerUrl: 'https://caldav.icloud.com/',
+			draftUsername: 'first@example.com',
+		};
+		// Obsidian's update() clears each row and renders it again, so every refresh makes a new input.
+		const render = () => renderCalDavSetup(app, makeEngine(), () => { ui = render(); }, state);
+		let ui = render();
+		const click = async (text: string) => {
+			ui.footerButtons.find((b) => b.text === text)?.onClick?.();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		};
+		arrangeServer();
+		const typedInto = ui.inputEl;
+		typedInto.value = 'typed-app-password';
+
+		await click('Test');
+		expect(ui.inputEl).not.toBe(typedInto);
+		expect(ui.inputEl.value).toBe('typed-app-password');
+
+		await click('Test');
+		expect(mockCalDavCtor).toHaveBeenCalledTimes(2);
+		expect(mockCalDavCtor).toHaveBeenLastCalledWith(expect.objectContaining({ password: 'typed-app-password' }));
+		expect(getCalendarPassword(app, 'icloud')).toBe('');
+
+		mockDiscover.mockRejectedValueOnce(new Error('Network down'));
+		await click('Save');
+		expect(ui.inputEl.value).toBe('typed-app-password');
+		expect(getCalendarPassword(app, 'icloud')).toBe('');
+
+		mockDiscover.mockResolvedValue(undefined);
+		mockListCalendars.mockResolvedValue([{ url: 'https://cal/princelists-1/', id: 'princelists-1', displayName: 'PL' }]);
+		await click('Save');
+		expect(getCalendarPassword(app, 'icloud')).toBe('typed-app-password');
+		expect(ui.inputEl.value).toBe('');
 	});
 
 	test('getCalendarPassword falls back to legacy secret when providerOverride matches active provider, and setCalendarPassword updates passwordSecretKey', () => {
@@ -1105,11 +1155,11 @@ describe('calendar settings presets and storage routing', () => {
 		const order: string[] = [];
 		let releaseDrain!: () => void;
 		const engine = makeEngine();
-		engine.pauseAndDrain = vi.fn(() => new Promise<void>((resolve) => {
+		engine.pauseAndDrain = vi.fn(() => new Promise<{ fullReconcile: boolean; forceDefaultHour: boolean }>((resolve) => {
 			order.push('pauseAndDrain:start');
 			releaseDrain = () => {
 				order.push('pauseAndDrain:done');
-				resolve();
+				resolve({ fullReconcile: false, forceDefaultHour: false });
 			};
 		}));
 		engine.resetHalt = vi.fn(() => { order.push('resetHalt'); });

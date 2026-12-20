@@ -29,6 +29,7 @@ export class CalDavProvider implements CalendarProvider {
 	private readonly client: DAVClient;
 	private readonly authHeader: string;
 	private discovered = false;
+	private lastStatus: number | null = null;
 
 	constructor(config: CalDavConfig) {
 		this.fetchFn = createRequestUrlFetch({
@@ -43,7 +44,11 @@ export class CalDavProvider implements CalendarProvider {
 			},
 			authMethod: 'Basic',
 			defaultAccountType: 'caldav',
-			fetch: this.fetchFn,
+			fetch: async (input, init) => {
+				const res = await this.fetchFn(input, init);
+				this.lastStatus = res.status;
+				return res;
+			},
 		});
 	}
 
@@ -52,7 +57,7 @@ export class CalDavProvider implements CalendarProvider {
 			await this.client.login();
 			this.discovered = true;
 		} catch (err) {
-			throw mapUnknownError(err);
+			throw signInError(err, this.lastStatus);
 		}
 	}
 
@@ -289,6 +294,19 @@ function statusError(status: number, statusText?: string, headers?: Headers): Ca
 		return new CalendarRequestError('event-refused', `Calendar server refused request (${status} ${statusText ?? ''}).`.trim());
 	}
 	return new CalendarRequestError('transient', `Calendar server error (${status} ${statusText ?? ''}).`.trim());
+}
+
+function signInError(err: unknown, lastStatus: number | null): CalendarRequestError {
+	if (err instanceof CalendarRequestError) return err;
+	const mapped = mapUnknownError(err);
+	// iCloud answers a wrong sign-in with 401 or 403, and tsdav names only a 401 from its first step.
+	if (mapped.kind === 'unauthorized' || lastStatus === 401 || lastStatus === 403) {
+		return new CalendarRequestError('unauthorized', 'Calendar sign-in was rejected. Check your user name and app password.');
+	}
+	if (/^cannot find (principal|home)Url$/.test(mapped.message)) {
+		return new CalendarRequestError('transient', `Couldn't find your calendars on this server (${lastStatus}). Check your sign-in details, or try again later.`);
+	}
+	return mapped;
 }
 
 function mapUnknownError(err: unknown): CalendarRequestError {
