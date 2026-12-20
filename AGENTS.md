@@ -148,7 +148,7 @@ The docs check needs only Node.js 26 or later, and CI runs it:
 
 | Command | What it does |
 |---|---|
-| `node scripts/check-docs.mjs` | Check the docs for British spellings, the letters a-ring, a-umlaut and o-umlaut, home-directory paths, broken links, and README paragraphs split over lines |
+| `node scripts/check-docs.mjs` | Check the docs for British spellings, the letters a-ring, a-umlaut and o-umlaut, home-directory paths, broken links, README paragraphs split over lines, and `THIRD_PARTY_NOTICES` package versions |
 | `node scripts/check-docs.mjs --pr-title="<title>" --pr-body-file <file>` | Also check a pull request's title, and its description saved in `<file>`: the template's five parts, 400 words at most |
 | `node --test scripts/check-docs.test.mjs` | Run the docs check's tests |
 
