@@ -1,6 +1,6 @@
 {
 	"name": "princelists",
-	"version": "1.10.2",
+	"version": "1.10.3",
 	"description": "Todo lists on plain Markdown notes, with sections, item notes and drag and drop.",
 	"main": "main.js",
 	"type": "module",
