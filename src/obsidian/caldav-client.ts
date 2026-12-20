@@ -158,6 +158,17 @@ export class CalDavProvider implements CalendarProvider {
 			return summaries;
 		} catch (err) {
 			if (err instanceof CalendarRequestError) throw err;
+			const message = err instanceof Error ? err.message : String(err);
+			const match = /^Collection query failed:\s+(\d{3})\b/.exec(message);
+			if (match) {
+				const status = Number(match[1]);
+				if (status >= 400 && status <= 599) {
+					if ((status === 404 || status === 410) && !(await this.calendarExists(normalized))) {
+						throw new CalendarRequestError('calendar-missing', 'The calendar no longer exists.');
+					}
+					throw statusError(status);
+				}
+			}
 			const exists = await this.calendarExists(normalized);
 			if (!exists) throw new CalendarRequestError('calendar-missing', 'The calendar no longer exists.');
 			throw mapUnknownError(err);
@@ -188,7 +199,7 @@ export class CalDavProvider implements CalendarProvider {
 			if (!(await this.calendarExists(normalized))) {
 				throw new CalendarRequestError('calendar-missing', 'The calendar no longer exists.');
 			}
-			throw new CalendarRequestError('event-refused', `Server refused event (${res.status}).`);
+			throw new CalendarRequestError('event-refused', `Server refused event (${res.status}).`, undefined, res.status);
 		}
 		throw statusError(res.status, res.statusText, res.headers);
 	}
@@ -243,7 +254,7 @@ export class CalDavProvider implements CalendarProvider {
 					throw new CalendarRequestError('calendar-missing', 'The calendar no longer exists.');
 				}
 				if (putRes.status === 404 || putRes.status === 410) continue;
-				throw new CalendarRequestError('event-refused', `Server refused event (${putRes.status}).`);
+				throw new CalendarRequestError('event-refused', `Server refused event (${putRes.status}).`, undefined, putRes.status);
 			}
 			throw statusError(putRes.status, putRes.statusText, putRes.headers);
 		}
@@ -280,20 +291,23 @@ function assertValidEventId(id: string): void {
 }
 
 function statusError(status: number, statusText?: string, headers?: Headers): CalendarRequestError {
+	const trimmedText = statusText?.trim();
+	const detail = trimmedText ? `${status} ${trimmedText}` : `${status}`;
 	if (status === 401) {
-		return new CalendarRequestError('unauthorized', 'Calendar sign-in was rejected (401).');
+		return new CalendarRequestError('unauthorized', 'Calendar sign-in was rejected (401).', undefined, status);
 	}
 	if (status === 429 || status === 503) {
 		return new CalendarRequestError(
 			'rate-limited',
 			`Calendar server asked to retry later (${status}).`,
 			parseRetryAfter(headers?.get('retry-after') ?? null),
+			status,
 		);
 	}
-	if (status >= 400 && status < 500) {
-		return new CalendarRequestError('event-refused', `Calendar server refused request (${status} ${statusText ?? ''}).`.trim());
+	if (status >= 400 && status < 500 && status !== 408) {
+		return new CalendarRequestError('event-refused', `Calendar server refused request (${detail}).`, undefined, status);
 	}
-	return new CalendarRequestError('transient', `Calendar server error (${status} ${statusText ?? ''}).`.trim());
+	return new CalendarRequestError('transient', `Calendar server error (${detail}).`, undefined, status);
 }
 
 function signInError(err: unknown, lastStatus: number | null): CalendarRequestError {

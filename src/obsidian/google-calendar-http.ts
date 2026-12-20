@@ -62,17 +62,18 @@ export async function mapGoogleError(res: Response): Promise<CalendarRequestErro
 	const reasons = extractGoogleErrorReasons(data);
 
 	if (res.status === 401) {
-		return new CalendarRequestError('unauthorized', 'Google Calendar sign-in expired. Please sign in again.');
+		return new CalendarRequestError('unauthorized', 'Google Calendar sign-in expired. Please sign in again.', undefined, res.status);
 	}
 	if (res.status === 403) {
 		if (reasons.includes('insufficientPermissions')) {
-			return new CalendarRequestError('unauthorized', 'Google Calendar permissions are missing. Please sign in again.');
+			return new CalendarRequestError('unauthorized', 'Google Calendar permissions are missing. Please sign in again.', undefined, res.status);
 		}
 		if (reasons.includes('rateLimitExceeded') || reasons.includes('userRateLimitExceeded')) {
 			return new CalendarRequestError(
 				'rate-limited',
 				'Google Calendar rate limit reached.',
 				parseRetryAfter(res.headers.get('retry-after')),
+				res.status,
 			);
 		}
 	}
@@ -81,12 +82,13 @@ export async function mapGoogleError(res: Response): Promise<CalendarRequestErro
 			'rate-limited',
 			`Google Calendar asked to retry later (${res.status}).`,
 			parseRetryAfter(res.headers.get('retry-after')),
+			res.status,
 		);
 	}
-	if (res.status >= 400 && res.status < 500) {
-		return new CalendarRequestError('event-refused', `Google Calendar refused request (${res.status}).`);
+	if (res.status >= 400 && res.status < 500 && res.status !== 408) {
+		return new CalendarRequestError('event-refused', `Google Calendar refused request (${res.status}).`, undefined, res.status);
 	}
-	return new CalendarRequestError('transient', `Google Calendar server error (${res.status}).`);
+	return new CalendarRequestError('transient', `Google Calendar server error (${res.status}).`, undefined, res.status);
 }
 
 export async function readJsonObject(res: Response): Promise<Record<string, unknown> | null> {
