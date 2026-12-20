@@ -218,7 +218,7 @@ describe('CalendarSyncEngine reconciliation with late replies', () => {
 			expect(vi.getTimerCount()).toBe(0);
 
 			h.files.delete('Lists/Other.md');
-			await h.engine.applyFirstSignIn(mode);
+			expect(await h.engine.applyFirstSignIn(mode)).toBe(true);
 			expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBe(true);
 			expect(vi.getTimerCount()).toBe(1);
 

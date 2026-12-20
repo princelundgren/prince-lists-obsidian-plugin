@@ -248,4 +248,35 @@ describe('CalendarSyncEngine late replies after timed-out requests', () => {
 		expect(vi.getTimerCount()).toBe(1);
 		h.engine.dispose();
 	});
+
+	test('syncFile queued during a lost-record reconcile drains immediately even while an earlier timed-out event stays inDoubt', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Hanging ⏳ 2026-12-05'));
+		const lateCreate = deferred<void>();
+		const listGate = deferred<void>();
+		const origList = h.provider.listEvents.bind(h.provider);
+		const origCreate = h.provider.createEvent.bind(h.provider);
+		let failFirst = true;
+		h.provider.createEvent = async (url: string, ev: DesiredEvent) => {
+			if (failFirst && ev.summary === 'Hanging') { failFirst = false; throw timeoutError(lateCreate.promise); }
+			return origCreate(url, ev);
+		};
+		await h.engine.syncFile('Lists/Home.md');
+
+		saveCalendarRecord(h.app, null);
+		h.provider.listEvents = async (url: string) => { await listGate.promise; return origList(url); };
+		const fullSync = h.engine.syncAll();
+		await vi.advanceTimersByTimeAsync(0);
+
+		h.files.set('Lists/Work.md', listText('- [ ] Queued ⏳ 2026-12-06'));
+		const queuedSync = h.engine.syncFile('Lists/Work.md');
+		listGate.resolve();
+		await Promise.all([fullSync, queuedSync]);
+
+		expect(h.homeEntries()).toMatchObject([{ summary: 'Hanging', inDoubt: true }]);
+		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Work.md'] ?? {})).toMatchObject([{ summary: 'Queued' }]);
+		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Work.md'] ?? {})[0]?.inDoubt).toBeUndefined();
+		expect(vi.getTimerCount()).toBe(1);
+		h.engine.dispose();
+	});
 });

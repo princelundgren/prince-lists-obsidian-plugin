@@ -259,6 +259,19 @@ export class CalendarSyncEngine {
 
 		const isActiveCalendar = !calendarOverride || calendarOverride.url === getChosenCalendar(this.app)?.url;
 		const startReconcileEpoch = inspection?.reconcileEpoch ?? this.fullReconcileEpoch;
+		const finishReconcile = (record: CalendarRecord, needsFullReconcile: boolean): true => {
+			const reconcileInvalidated = needsFullReconcile
+				|| (isActiveCalendar && this.fullReconcileEpoch !== startReconcileEpoch);
+			if (!reconcileInvalidated) this.pendingFullReconcile = false;
+			if (hasAnyInDoubt(record) || reconcileInvalidated) {
+				if (isActiveCalendar && forceDefaultHour) this.pendingForceDefaultHour = true;
+				this.clearHaltForRetry();
+				this.ensureRetryScheduled();
+				return true;
+			}
+			this.resetHalt();
+			return true;
+		};
 		const data = inspection ?? await this.inspectFirstSignIn(provider, calendar, { forceDefaultHour });
 		if (this.isAborted() || data.aborted) {
 			if (mode === 'send' && isActiveCalendar && this.halted === null) {
@@ -275,17 +288,7 @@ export class CalendarSyncEngine {
 			if (!saveCalendarRecord(this.app, record)) {
 				return this.failWriteAhead();
 			}
-			const reconcileInvalidated = needsFullReconcile
-				|| (isActiveCalendar && this.fullReconcileEpoch !== startReconcileEpoch);
-			if (!reconcileInvalidated) this.pendingFullReconcile = false;
-			const needsMore = hasAnyInDoubt(record) || reconcileInvalidated;
-			if (needsMore) {
-				this.clearHaltForRetry();
-				this.ensureRetryScheduled();
-				return !isActiveCalendar;
-			}
-			this.resetHalt();
-			return true;
+			return finishReconcile(record, needsFullReconcile);
 		}
 		const pendingIds = new Set(data.ops.map((op) => (op.kind === 'delete' ? op.id : op.event.id)));
 		const record = buildInitialRecord(data.desiredByFile, pendingIds, data.serverIds);
@@ -334,17 +337,7 @@ export class CalendarSyncEngine {
 		}
 		if (!failed || inDoubtOnly) {
 			if (!saveCalendarRecord(this.app, record)) return this.failWriteAhead();
-			const reconcileInvalidated = needsFullReconcile
-				|| (isActiveCalendar && this.fullReconcileEpoch !== startReconcileEpoch);
-			if (!reconcileInvalidated) this.pendingFullReconcile = false;
-			const needsMore = hasAnyInDoubt(record) || reconcileInvalidated;
-			if (needsMore) {
-				this.clearHaltForRetry();
-				this.ensureRetryScheduled();
-				return !isActiveCalendar;
-			}
-			this.resetHalt();
-			return true;
+			return finishReconcile(record, needsFullReconcile);
 		}
 		if (this.halted === null) {
 			this.pendingFullReconcile = true;
