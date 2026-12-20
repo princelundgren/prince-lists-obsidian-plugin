@@ -191,8 +191,9 @@ export class CalendarSyncEngine {
 		});
 		if (this.isAborted(startEpoch)) return abortedInspection();
 		const calendar = calendarOverride ?? getChosenCalendar(this.app);
+		if (!calendar) throw new CalendarRequestError('unauthorized', 'Calendar sign-in is incomplete.');
 		const provider = providerOverride ?? this.createProvider();
-		if (!calendar || !provider) throw new CalendarRequestError('transient', 'Calendar sign-in is incomplete.');
+		if (!provider) throw new CalendarRequestError('unauthorized', 'Calendar sign-in is incomplete.');
 		try {
 			const desiredByFile = await this.extractAllVaultLists(calendar.id, startEpoch);
 			if (this.isAborted(startEpoch)) return abortedInspection();
@@ -229,10 +230,9 @@ export class CalendarSyncEngine {
 		calendarOverride?: ChosenCalendar,
 		forceDefaultHour = false,
 	): Promise<boolean> {
-		if (this.isAborted()) return false;
-		const calendar = calendarOverride ?? getChosenCalendar(this.app);
-		const provider = providerOverride ?? this.createProvider();
-		if (!calendar || !provider) return false;
+		const resolved = this.resolveCalendarAndProviderOrHalt(providerOverride, calendarOverride);
+		if (!resolved) return false;
+		const { calendar, provider } = resolved;
 
 		const isActiveCalendar = !calendarOverride || calendarOverride.url === getChosenCalendar(this.app)?.url;
 		const data = inspection ?? await this.inspectFirstSignIn(provider, calendar, { forceDefaultHour });
@@ -394,6 +394,23 @@ export class CalendarSyncEngine {
 		);
 	}
 
+	private resolveCalendarAndProviderOrHalt(
+		providerOverride?: CalendarProvider,
+		calendarOverride?: ChosenCalendar,
+	): { calendar: ChosenCalendar; provider: CalendarProvider } | null {
+		if (this.isAborted()) return null;
+		const calendar = calendarOverride ?? getChosenCalendar(this.app);
+		if (!calendar) return null;
+		const provider = providerOverride ?? this.createProvider();
+		if (!provider) {
+			if (isCalendarEnabled(this.app)) {
+				this.handleError(new CalendarRequestError('unauthorized', 'Calendar sign-in details are missing.'));
+			}
+			return null;
+		}
+		return { calendar, provider };
+	}
+
 	private async withExclusiveRun<T>(fn: () => Promise<T>): Promise<T> {
 		while (this.activeRun) {
 			await this.activeRun.catch(() => undefined);
@@ -468,10 +485,13 @@ export class CalendarSyncEngine {
 		}
 	}
 
-	private async runFullCheck(forceDefaultHour: boolean): Promise<boolean> {
-		const calendar = getChosenCalendar(this.app);
-		const provider = this.createProvider();
-		if (!calendar || !provider) return false;
+	private async runFullCheck(
+		forceDefaultHour: boolean,
+		resolvedOverride?: { calendar: ChosenCalendar; provider: CalendarProvider },
+	): Promise<boolean> {
+		const resolved = resolvedOverride ?? this.resolveCalendarAndProviderOrHalt();
+		if (!resolved) return false;
+		const { calendar, provider } = resolved;
 
 		const record = loadCalendarRecord(this.app);
 		if (record === null) {
@@ -498,17 +518,22 @@ export class CalendarSyncEngine {
 			if (cache === null || !isMarkerValue(cache.frontmatter)) continue;
 			paths.add(file.path);
 		}
-		return this.runFilesCheck([...paths], forceDefaultHour, true);
+		return this.runFilesCheck([...paths], forceDefaultHour, true, resolved);
 	}
 
-	private async runFilesCheck(paths: string[], forceDefaultHour: boolean, isFullCheck: boolean): Promise<boolean> {
-		const calendar = getChosenCalendar(this.app);
-		const provider = this.createProvider();
-		if (!calendar || !provider) return false;
+	private async runFilesCheck(
+		paths: string[],
+		forceDefaultHour: boolean,
+		isFullCheck: boolean,
+		resolvedOverride?: { calendar: ChosenCalendar; provider: CalendarProvider },
+	): Promise<boolean> {
+		const resolved = resolvedOverride ?? this.resolveCalendarAndProviderOrHalt();
+		if (!resolved) return false;
+		const { calendar, provider } = resolved;
 
 		const record = loadCalendarRecord(this.app);
 		if (record === null) {
-			return this.runFullCheck(forceDefaultHour);
+			return this.runFullCheck(forceDefaultHour, resolved);
 		}
 		const today = dayOf(this.now());
 		const defaultHour = this.getDefaultHour();
