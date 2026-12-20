@@ -1,0 +1,249 @@
+// @vitest-environment jsdom
+import { createHash } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { App, TFile } from 'obsidian';
+import type { ServerEventSummary } from '../../src/core/calendar-diff';
+import type { DesiredEvent } from '../../src/core/calendar-items';
+import { CalendarRequestError, type CalendarProvider } from '../../src/obsidian/calendar-provider';
+import { loadCalendarRecord, saveCalendarRecord, setCalendarEnabled, setChosenCalendar } from '../../src/obsidian/calendar-store';
+import { CalendarSyncEngine } from '../../src/obsidian/calendar-sync';
+
+vi.mock('obsidian', () => ({
+	Notice: vi.fn(),
+	TFile: class { constructor(public path: string) {} },
+	getFrontMatterInfo: (text: string) => {
+		if (!text.startsWith('---\n')) return { exists: false, from: 0, to: 0, contentStart: 0, frontmatter: '' };
+		const end = text.indexOf('\n---\n', 4);
+		return end === -1
+			? { exists: false, from: 0, to: 0, contentStart: 0, frontmatter: '' }
+			: { exists: true, from: 4, to: end + 1, contentStart: end + 5, frontmatter: text.slice(4, end) };
+	},
+	parseYaml: (yaml: string) => Object.fromEntries(
+		yaml.split('\n').flatMap((line) => {
+			const idx = line.indexOf(':');
+			if (idx === -1) return [];
+			const val = line.slice(idx + 1).trim();
+			return [[line.slice(0, idx).trim(), val === 'true' ? true : val === 'false' ? false : val]];
+		}),
+	),
+	parseFrontMatterTags: () => [],
+}));
+
+const sha256 = async (input: string): Promise<string> => createHash('sha256').update(input, 'utf8').digest('hex');
+const listText = (...lines: string[]) => ['---', 'princelists: true', '---', ...lines].join('\n');
+
+function deferred<T = void>() {
+	let resolve!: (value: T | PromiseLike<T>) => void;
+	let reject!: (reason?: unknown) => void;
+	const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+	return { promise, resolve, reject };
+}
+
+function timeoutError(pending: Promise<unknown>): CalendarRequestError {
+	return new CalendarRequestError('transient', 'Calendar request timed out.', undefined, undefined, pending.then(() => undefined, () => undefined));
+}
+
+async function createHarness() {
+	const { TFile: MockedTFile, getFrontMatterInfo, parseYaml } = await import('obsidian');
+	const files = new Map<string, string>();
+	const storage = new Map<string, unknown>();
+	const events = new Map<string, DesiredEvent>();
+	const calls: string[] = [];
+
+	const provider: CalendarProvider = {
+		discover: vi.fn(async () => {}),
+		listPrinceListsCalendars: vi.fn(async () => []),
+		createCalendar: vi.fn(async () => ({ url: 'https://cal.example.com/princelists-1/', id: 'princelists-1', displayName: 'PL' })),
+		deleteCalendar: vi.fn(async () => {}),
+		calendarExists: vi.fn(async () => true),
+		listEvents: vi.fn(async (): Promise<ServerEventSummary[]> => {
+			calls.push('listEvents');
+			return [...events.values()].map((ev) => ({
+				id: ev.id, summary: ev.summary, day: ev.day, time: ev.time, description: ev.description, triggerSeconds: 0, hasAlarm: true,
+			}));
+		}),
+		createEvent: vi.fn(async (_url: string, ev: DesiredEvent) => { calls.push(`create:${ev.summary}`); events.set(ev.id, ev); }),
+		updateEvent: vi.fn(async (_url: string, ev: DesiredEvent) => { calls.push(`update:${ev.summary}`); events.set(ev.id, ev); }),
+		deleteEvent: vi.fn(async (_url: string, id: string) => { calls.push(`delete:${id}`); events.delete(id); }),
+	};
+
+	const makeFile = (path: string): TFile => new (MockedTFile as unknown as new (p: string) => TFile)(path);
+	const app = {
+		loadLocalStorage: (key: string) => storage.get(key) ?? null,
+		saveLocalStorage: (key: string, data: unknown) => {
+			if (data === null) storage.delete(key); else storage.set(key, structuredClone(data));
+		},
+		secretStorage: { getSecret: () => null, setSecret: () => {}, listSecrets: () => [] },
+		vault: {
+			getName: () => 'TestVault',
+			getAbstractFileByPath: (path: string) => (files.has(path) ? makeFile(path) : null),
+			getMarkdownFiles: () => [...files.keys()].map((p) => makeFile(p)),
+			cachedRead: async (file: TFile) => files.get(file.path) ?? '',
+		},
+		metadataCache: {
+			getFileCache: (file: TFile) => {
+				const info = getFrontMatterInfo(files.get(file.path) ?? '');
+				return info.exists ? { frontmatter: parseYaml(info.frontmatter) as Record<string, unknown> } : {};
+			},
+		},
+	} as unknown as App;
+
+	setCalendarEnabled(app, true);
+	setChosenCalendar(app, { url: 'https://cal.example.com/princelists-1/', id: 'princelists-1', name: 'PL' });
+	saveCalendarRecord(app, {});
+	const engine = new CalendarSyncEngine({
+		app, getDefaultHour: () => '09:00', createProvider: () => provider, notify: () => {},
+		hash: sha256, now: () => new Date(2026, 11, 4, 10, 0),
+	});
+	return { app, files, events, calls, provider, engine };
+}
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('CalendarSyncEngine reconciliation and lifecycle with late replies', () => {
+	test('failed sendAllAgain stops retry timers once its retry succeeds', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+		const origList = h.provider.listEvents.bind(h.provider);
+		let failOnce = true;
+		h.provider.listEvents = async (url: string) => {
+			if (failOnce) { failOnce = false; throw new CalendarRequestError('transient', '500'); }
+			return origList(url);
+		};
+
+		await h.engine.sendAllAgain();
+		expect(vi.getTimerCount()).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(h.events.size).toBe(1);
+		expect(vi.getTimerCount()).toBe(0);
+
+		h.calls.length = 0;
+		await vi.advanceTimersByTimeAsync(1_800_000);
+		expect(h.calls).toEqual([]);
+		h.engine.dispose();
+	});
+
+	test('sendAllAgain preserves inDoubt for still-pending timed-out ticked event until late reply settles', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Ghost ⏳ 2026-12-05'));
+		const lateCreate = deferred<void>();
+		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
+
+		await h.engine.syncFile('Lists/Home.md');
+		const id = Object.keys(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0] as string;
+
+		// Tick Ghost and run sendAllAgain while lateCreate has not reached the server yet.
+		h.files.set('Lists/Home.md', listText('- [x] Ghost ⏳ 2026-12-05'));
+		await h.engine.sendAllAgain();
+		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBe(true);
+		expect(vi.getTimerCount()).toBe(1);
+
+		// Late create reaches the server and answers late; retry removes Ghost and clears timers.
+		h.events.set(id, { id, summary: 'Ghost', day: '2026-12-05', time: '09:00', atDefaultHour: true, description: '', pastDays: -1 });
+		lateCreate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(h.events.has(id)).toBe(false);
+		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']).toEqual({});
+		expect(vi.getTimerCount()).toBe(0);
+		h.engine.dispose();
+	});
+
+	test('orphan delete late reply requests full reconcile and schedules retry after timers were cleared', async () => {
+		const h = await createHarness();
+		const orphanId = `pl1-${'f'.repeat(64)}`;
+		const orphan: DesiredEvent = { id: orphanId, summary: 'Orphan', day: '2026-12-05', time: '09:00', atDefaultHour: true, description: '', pastDays: 0 };
+		h.events.set(orphanId, orphan);
+		const lateOrphan = deferred<void>();
+		const origDelete = h.provider.deleteEvent.bind(h.provider);
+		let failOnce = true;
+		h.provider.deleteEvent = async (url: string, evId: string) => {
+			if (failOnce && evId === orphanId) { failOnce = false; throw timeoutError(lateOrphan.promise); }
+			return origDelete(url, evId);
+		};
+
+		await h.engine.sendAllAgain();
+		// Clear queued flags/timers as a canceled switch would; lateOrphan must re-arm full reconcile + retry.
+		await h.engine.pauseAndDrain();
+		expect(vi.getTimerCount()).toBe(0);
+
+		lateOrphan.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(vi.getTimerCount()).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(300_000);
+		expect(h.events.has(orphanId)).toBe(false);
+		expect(vi.getTimerCount()).toBe(0);
+		h.engine.dispose();
+	});
+
+	test('late reply arriving during inspectFirstSignIn is preserved as inDoubt, and ordinary sync does not leak into later lost-record sync', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+		const lateCreate = deferred<void>();
+		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
+		await h.engine.syncFile('Lists/Home.md');
+		const id = Object.keys(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0] as string;
+
+		// Pause listEvents during sendAllAgain so lateCreate settles mid-inspection.
+		const listGate = deferred<void>();
+		const origList = h.provider.listEvents.bind(h.provider);
+		h.provider.listEvents = async (url: string) => {
+			await listGate.promise;
+			return origList(url);
+		};
+		h.files.set('Lists/Home.md', listText('- [x] Task ⏳ 2026-12-05'));
+		const reconcile = h.engine.sendAllAgain();
+		await vi.advanceTimersByTimeAsync(0);
+
+		lateCreate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		listGate.resolve();
+		await reconcile;
+
+		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBe(true);
+		expect(vi.getTimerCount()).toBe(1);
+
+		// Retry settles cleanly and clears timers.
+		h.provider.listEvents = origList;
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']).toEqual({});
+		expect(vi.getTimerCount()).toBe(0);
+
+		// Simulate lost localStorage record later -> settled Task must NOT be resurrected.
+		saveCalendarRecord(h.app, null);
+		await h.engine.syncAll();
+		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']).toEqual({});
+		expect(vi.getTimerCount()).toBe(0);
+		h.engine.dispose();
+	});
+
+	test('late reply arriving during a failed turnOff(true) is replayed once turnOff fails', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Item ⏳ 2026-12-05'));
+		const lateCreate = deferred<void>();
+		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
+		await h.engine.syncFile('Lists/Home.md');
+
+		const deleteCalGate = deferred<void>();
+		h.provider.deleteCalendar = async () => {
+			await deleteCalGate.promise;
+			throw new CalendarRequestError('transient', '500');
+		};
+		const off = h.engine.turnOff(true);
+		await vi.advanceTimersByTimeAsync(0);
+
+		lateCreate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		deleteCalGate.resolve();
+		expect(await off).toBe(false);
+		expect(vi.getTimerCount()).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(300_000);
+		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0]?.inDoubt).toBeUndefined();
+		expect(vi.getTimerCount()).toBe(0);
+		h.engine.dispose();
+	});
+});
