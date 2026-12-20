@@ -162,7 +162,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 
 ================================================================================
-@codemirror/lang-markdown 6.5.2 (https://www.npmjs.com/package/@codemirror/lang-markdown)
+@codemirror/lang-markdown 6.5.3 (https://www.npmjs.com/package/@codemirror/lang-markdown)
 ================================================================================
 
 MIT License
@@ -188,7 +188,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-@lezer/markdown 1.8.1 (https://www.npmjs.com/package/@lezer/markdown)
+@lezer/markdown 1.8.3 (https://www.npmjs.com/package/@lezer/markdown)
 ================================================================================
 
 MIT License
