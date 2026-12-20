@@ -95,13 +95,15 @@ function normalizeBody(body?: BodyInit | null): string | ArrayBuffer | undefined
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
 	let timer: number | undefined;
+	const pending = Promise.resolve(promise);
+	const settled = pending.then(() => undefined, () => undefined);
 	const timeout = new Promise<never>((_, reject) => {
 		timer = window.setTimeout(() => {
-			reject(new CalendarRequestError('transient', 'Calendar request timed out.'));
+			reject(new CalendarRequestError('transient', 'Calendar request timed out.', undefined, undefined, settled));
 		}, timeoutMs);
 	});
 	try {
-		return await Promise.race([promise, timeout]);
+		return await Promise.race([pending, timeout]);
 	} catch (err) {
 		if (err instanceof CalendarRequestError) throw err;
 		const message = err instanceof Error ? err.message : 'Calendar request failed.';
