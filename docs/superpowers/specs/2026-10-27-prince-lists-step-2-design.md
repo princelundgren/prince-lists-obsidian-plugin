@@ -814,7 +814,7 @@ the plugin as it was before the page existed, except the Add button's, below, an
 #### Calendar sync
 
 - **Default time (owner, 2026-12-01; renamed 2026-12-04):** "The time Add time starts at, and the
-  time shown for a reminder with only a date." Its alias is "Default reminder time". A `dropdown`
+  time date-only items get in your calendar." Its alias is "Default reminder time". A `dropdown`
   control with a value per hour, `00:00` to `23:00`, each shown as `getLanguage()`'s clock writes
   it, saved as `HH:mm` in `defaultReminderTime`, `09:00` by default. A stored value that is none of
   them is read as the default, as the delay's is. A change redraws the rows and the Schedule through
@@ -825,12 +825,13 @@ the plugin as it was before the page existed, except the Add button's, below, an
 #### Appearance
 
 - **Preview (owner, 2026-11-27):** "Colors come from your theme." The section's first row, a
-  `render` definition that draws four sample rows, in date order, with the star, the dates and
-  the styles a list's rows use: "Return the library books", due a week ago, so an overdue date
-  shows; "Water the plants", starred and due yesterday; "Call the dentist", due today; and "Pick
-  up the parcel", due in three days, so a weekday shows in the upcoming color (owner, 2026-11-27).
-  It redraws
-  when any of the five settings below changes, from the same `Events` object the views listen to.
+  `render` definition that draws four sample rows, in date order, with the star, the tags, the
+  dates and the styles a list's rows use: "Return the library books", due a week ago, so an overdue
+  date shows; "Water the plants", starred, tagged `home` and due yesterday; "Call the dentist", due
+  today; and "Pick up the parcel", tagged `errands` and due in three days, so a weekday shows in
+  the upcoming color (owner, 2026-11-27). Tag colors follow
+  [filtering by tag](2026-11-07-tag-filter-design.md), "Rows". It redraws when any of the label and
+  color settings below changes, from the same `Events` object the views listen to.
   When Obsidian tears the row down, as it does to draw it again after Sync changes a setting, it
   stops listening and takes its rows away. A drawn imitation was the other choice; it
   would drift from the real rows the next time their look changes. The sample rows can't be
@@ -859,6 +860,11 @@ the plugin as it was before the page existed, except the Add button's, below, an
   choices is read as the default.
   - **A change shows at once** in the list views, the list blocks and the Schedule, and again when
     Sync brings one. It writes nothing to any list.
+- **Tag color:** "Tags on rows, in the tag strip, on open cards and in tag menus." See
+  [filtering by tag](2026-11-07-tag-filter-design.md), "Rows".
+- **Card animations:** "Animate cards when opening and closing. Always off when your system asks
+  for reduced motion." See [card animations](2026-12-09-card-animations-design.md), "Goals and
+  decisions".
 
 ### No onboarding (owner, 2026-11-04)
 
