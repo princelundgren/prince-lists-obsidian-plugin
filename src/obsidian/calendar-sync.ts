@@ -243,7 +243,7 @@ export class CalendarSyncEngine {
 		return this.withExclusiveRun(() => {
 			if (this.isAborted()) return Promise.resolve(false);
 			return this.applyFirstSignInInternal(mode, inspection, providerOverride, calendarOverride);
-		});
+		}, (ok) => ok);
 	}
 
 	private async applyFirstSignInInternal(
@@ -349,25 +349,27 @@ export class CalendarSyncEngine {
 	async sendAllAgain(): Promise<void> {
 		if (this.isAborted() || !isCalendarEnabled(this.app)) return;
 		await this.withExclusiveRun(async () => {
-			if (this.isAborted() || !isCalendarEnabled(this.app)) return;
+			if (this.isAborted() || !isCalendarEnabled(this.app)) return false;
 			this.resetHalt();
 			const forceDefaultHour = this.pendingForceDefaultHour;
 			this.pendingForceDefaultHour = false;
 			try {
 				const ok = await this.applyFirstSignInInternal('send', undefined, undefined, undefined, forceDefaultHour);
 				if (!ok && forceDefaultHour) this.pendingForceDefaultHour = true;
+				return ok;
 			} catch (err) {
 				if (forceDefaultHour) this.pendingForceDefaultHour = true;
 				if (this.isAborted()) {
 					if (this.halted === null) this.pendingFullReconcile = true;
-					return;
+					return false;
 				}
 				this.handleError(err);
 				if (this.halted === null) {
 					this.pendingFullReconcile = true;
 				}
+				return false;
 			}
-		});
+		}, (ok) => ok);
 	}
 
 	turnOff(deleteCalendar: boolean): Promise<boolean> {
@@ -486,7 +488,7 @@ export class CalendarSyncEngine {
 		return { calendar, provider };
 	}
 
-	private async withExclusiveRun<T>(fn: () => Promise<T>): Promise<T> {
+	private async withExclusiveRun<T>(fn: () => Promise<T>, didSucceed?: (result: T) => boolean): Promise<T> {
 		while (this.activeRun) {
 			await this.activeRun.catch(() => undefined);
 		}
@@ -499,11 +501,18 @@ export class CalendarSyncEngine {
 			}
 		});
 		this.activeRun = tracked;
+		let succeeded = false;
 		try {
-			return await run;
+			const result = await run;
+			succeeded = didSucceed ? didSucceed(result) : true;
+			return result;
 		} finally {
 			await tracked;
-			if (this.canSync() && !this.pendingFullReconcile && (this.pendingAll || this.pendingFiles.size > 0)) {
+			if (
+				this.canSync()
+				&& (!this.pendingFullReconcile || (succeeded && this.retryTimer !== null))
+				&& (this.pendingAll || this.pendingFiles.size > 0)
+			) {
 				void this.drainQueue();
 			}
 		}

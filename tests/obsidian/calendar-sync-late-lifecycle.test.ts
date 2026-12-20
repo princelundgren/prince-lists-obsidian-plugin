@@ -153,4 +153,62 @@ describe('CalendarSyncEngine turnOff lifecycle and tracker isolation with late r
 		expect(vi.getTimerCount()).toBe(0);
 		h.engine.dispose();
 	});
+
+	test.each(['sendAllAgain', 'applyFirstSignIn'] as const)('syncFile queued during %s drains immediately when pendingFullReconcile stays armed with a retry timer', async (entry) => {
+		const h = await createHarness();
+		const orphanId = `pl1-${'d'.repeat(64)}`;
+		h.events.set(orphanId, { id: orphanId, summary: 'Orphan', day: '2026-12-05', time: '09:00', atDefaultHour: true, description: '', pastDays: 0 });
+		const lateOrphan = deferred<void>();
+		const origDelete = h.provider.deleteEvent.bind(h.provider);
+		let failFirst = true;
+		h.provider.deleteEvent = async (url: string, evId: string) => {
+			if (failFirst && evId === orphanId) { failFirst = false; throw timeoutError(lateOrphan.promise); }
+			return origDelete(url, evId);
+		};
+		await h.engine.sendAllAgain();
+		await h.engine.pauseAndDrain();
+
+		const listGate = deferred<void>();
+		const origList = h.provider.listEvents.bind(h.provider);
+		h.provider.listEvents = async (url: string) => { await listGate.promise; return origList(url); };
+		const exclusive = entry === 'sendAllAgain' ? h.engine.sendAllAgain() : h.engine.applyFirstSignIn('keep');
+		await vi.advanceTimersByTimeAsync(0);
+
+		h.files.set('Lists/Work.md', listText('- [ ] Queued ⏳ 2026-12-06'));
+		const queued = h.engine.syncFile('Lists/Work.md');
+		listGate.resolve();
+		await Promise.all([exclusive, queued]);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Work.md'] ?? {})).toMatchObject([{ summary: 'Queued' }]);
+		expect(vi.getTimerCount()).toBe(1);
+		h.engine.dispose();
+	});
+
+	test.each(['sendAllAgain', 'applyFirstSignIn'] as const)('syncFile queued during a failed %s waits for retry backoff instead of draining immediately', async (entry) => {
+		const h = await createHarness();
+		const opGate = deferred<void>();
+		if (entry === 'sendAllAgain') {
+			h.provider.listEvents = async () => { await opGate.promise; throw new CalendarRequestError('transient', '500'); };
+		} else {
+			h.files.set('Lists/Home.md', listText('- [ ] Fail ⏳ 2026-12-05'));
+			const origCreate = h.provider.createEvent.bind(h.provider);
+			h.provider.createEvent = async (url: string, ev: DesiredEvent) => {
+				if (ev.summary === 'Fail') { await opGate.promise; throw new CalendarRequestError('transient', '500'); }
+				return origCreate(url, ev);
+			};
+		}
+		const exclusive = entry === 'sendAllAgain' ? h.engine.sendAllAgain() : h.engine.applyFirstSignIn('send');
+		await vi.advanceTimersByTimeAsync(0);
+
+		h.files.set('Lists/Work.md', listText('- [ ] Queued ⏳ 2026-12-06'));
+		const queued = h.engine.syncFile('Lists/Work.md');
+		opGate.resolve();
+		await Promise.all([exclusive, queued]);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(h.events.size).toBe(0);
+		expect(vi.getTimerCount()).toBe(1);
+		h.engine.dispose();
+	});
 });
