@@ -1494,6 +1494,97 @@ describe('CalendarSyncEngine', () => {
 			expect(turnedOffB).toBe(false);
 			expect(hOrphan.provider.events.has(orphanId)).toBe(false);
 		});
+
+		test('rollback awaits turnOff started during its pauseAndDrain and preserves forceDefaultHour on non-aborted switch failure', async () => {
+			// 1. turnOff(true) starting while rollback's pauseAndDrain waits on an active syncFile run.
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] Existing ⏳ 2026-12-05'));
+			await h.engine.syncFile('Lists/Home.md');
+			h.provider.calls.length = 0;
+			h.provider.failDeleteCalendar = true;
+			const createGate = pauseFirst(h.provider.createEvent.bind(h.provider));
+			h.provider.createEvent = createGate.wrapped;
+			const delGate = pauseFirst(h.provider.deleteCalendar.bind(h.provider));
+			h.provider.deleteCalendar = delGate.wrapped;
+
+			// Fail applyFirstSignIn('keep') via a one-shot record write error while queuing a vault edit
+			// so withExclusiveRun's finally starts drainQueue(), pausing rollback's pauseAndDrain on createGate.
+			vi.mocked(askFirstSignInDiff).mockResolvedValueOnce('keep');
+			const origSave = h.app.saveLocalStorage.bind(h.app);
+			let failOnce = true;
+			h.app.saveLocalStorage = (key: string, data: unknown) => {
+				if (failOnce && key === 'princelists-calendar-record') {
+					failOnce = false;
+					h.files.set('Lists/Home.md', listText('- [ ] Existing ⏳ 2026-12-05', '- [ ] Added ⏳ 2026-12-06', '- [ ] Recovery ⏳ 2026-12-07'));
+					queueMicrotask(() => { void h.engine.syncFile('Lists/Home.md'); });
+					throw new Error('QuotaExceededError');
+				}
+				origSave(key, data);
+			};
+
+			const candidateProvider: CalendarProvider = {
+				discover: vi.fn(async () => {}),
+				listPrinceListsCalendars: vi.fn(async () => [
+					{ url: 'https://cal2.example.com/princelists-2/', id: 'princelists-2', displayName: 'PL 2' },
+				]),
+				createCalendar: vi.fn(), deleteCalendar: vi.fn(), calendarExists: vi.fn(async () => true),
+				listEvents: vi.fn(async () => []), createEvent: vi.fn(), updateEvent: vi.fn(), deleteEvent: vi.fn(),
+			};
+
+			const onRollback = vi.fn();
+			let connectSettled = false;
+			const connectA = connectCalendarProvider({
+				app: h.app, syncEngine: h.engine, provider: candidateProvider, providerPreset: 'fastmail',
+				onRollback, notify: () => {},
+			}).then((ok) => { connectSettled = true; return ok; });
+			await vi.advanceTimersByTimeAsync(0);
+
+			// Start turnOff(true) while rollback's pauseAndDrain is waiting on the queued fileSync, then release createGate.
+			const offPromise = h.engine.turnOff(true);
+			await vi.advanceTimersByTimeAsync(0);
+			createGate.release();
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(connectSettled).toBe(false);
+			expect(onRollback).not.toHaveBeenCalled();
+
+			delGate.release();
+			const [connectedA, turnedOffA] = await Promise.all([connectA, offPromise]);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(connectedA).toBe(false);
+			expect(turnedOffA).toBe(false);
+			expect(onRollback).toHaveBeenCalledTimes(1);
+			expect(h.provider.calls).toContain('create:Recovery');
+
+			// 2. Non-aborted switch failure preserves a default-hour change queued while applyFirstSignIn was running.
+			const hHour = await createHarness();
+			hHour.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05'));
+			await hHour.engine.syncAll();
+			hHour.provider.calls.length = 0;
+
+			let rejectHourSwitch!: (err: unknown) => void;
+			const hourProvider: CalendarProvider = {
+				discover: vi.fn(async () => {}),
+				listPrinceListsCalendars: vi.fn(async () => [
+					{ url: 'https://cal2.example.com/princelists-2/', id: 'princelists-2', displayName: 'PL 2' },
+				]),
+				createCalendar: vi.fn(), deleteCalendar: vi.fn(), calendarExists: vi.fn(async () => true),
+				listEvents: vi.fn(async () => []),
+				createEvent: async () => await new Promise<void>((_r, reject) => { rejectHourSwitch = reject; }),
+				updateEvent: vi.fn(), deleteEvent: vi.fn(),
+			};
+
+			const connectB = connectCalendarProvider({
+				app: hHour.app, syncEngine: hHour.engine, provider: hourProvider, providerPreset: 'fastmail', notify: () => {},
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			hHour.defaultHour = '08:00';
+			void hHour.engine.syncAll({ forceDefaultHour: true });
+			rejectHourSwitch(new CalendarRequestError('transient', '500'));
+			expect(await connectB).toBe(false);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(hHour.provider.calls).toEqual(['update:First:force']);
+		});
 	});
 
 	test('failed switch rollback restores previous calendar record and avoids spurious calls or stale retry', async () => {

@@ -104,6 +104,7 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 		const rollback = async (): Promise<void> => {
 			await syncEngine.waitForTurnOff();
 			const rollbackPending = await syncEngine.pauseAndDrain();
+			await syncEngine.waitForTurnOff();
 			const stillEnabled = isCalendarEnabled(app);
 			if (wasEnabled && !stillEnabled) {
 				options.onRollback?.();
@@ -117,7 +118,7 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 				const aborted = syncEngine.isAborted(startEpoch);
 				syncEngine.restorePending({
 					fullReconcile: savedPending.fullReconcile || (aborted && rollbackPending.fullReconcile),
-					forceDefaultHour: savedPending.forceDefaultHour || (aborted && rollbackPending.forceDefaultHour),
+					forceDefaultHour: savedPending.forceDefaultHour || rollbackPending.forceDefaultHour,
 				});
 				void syncEngine.syncAll();
 			}
