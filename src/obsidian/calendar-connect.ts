@@ -96,6 +96,7 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 		}
 		syncEngine.resetHalt();
 		const rollback = async (): Promise<void> => {
+			await syncEngine.waitForTurnOff();
 			await syncEngine.pauseAndDrain();
 			const stillEnabled = isCalendarEnabled(app);
 			if (wasEnabled && !stillEnabled) {
@@ -232,6 +233,7 @@ export async function completeGoogleAuthCallback(options: GoogleCallbackOptions)
 		};
 
 		if (syncEngine.isAborted(startEpoch)) {
+			await syncEngine.waitForTurnOff();
 			rollbackGoogleTokens();
 			return false;
 		}
@@ -249,11 +251,12 @@ export async function completeGoogleAuthCallback(options: GoogleCallbackOptions)
 			notify,
 		});
 		if (!connected) {
+			await syncEngine.waitForTurnOff();
 			rollbackGoogleTokens();
 		}
 		return connected;
 	} finally {
-		if (enteredPhase && !connected) {
+		if (enteredPhase && !connected && !syncEngine.isDisposed()) {
 			options.onPhase?.('idle');
 		}
 	}

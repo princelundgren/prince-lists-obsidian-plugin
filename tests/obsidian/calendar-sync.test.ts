@@ -1302,6 +1302,105 @@ describe('CalendarSyncEngine', () => {
 			await hHour.engine.syncAll();
 			expect(hHour.provider.calls).toEqual(['update:First:force', 'update:Second:force']);
 		});
+
+		test('rollback waits for in-flight turnOff(true) deleteCalendar and skips onPhase idle on dispose', async () => {
+			for (const deleteSucceeds of [true, false]) {
+				const h = await createHarness();
+				setCalendarProvider(h.app, 'google');
+				setCalendarTimeZone(h.app, 'Europe/Stockholm');
+				h.app.secretStorage.setSecret(GOOGLE_REFRESH_TOKEN_SECRET_ID, 'rt-old');
+				h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05'));
+				await h.engine.syncFile('Lists/Home.md');
+				h.provider.calls.length = 0;
+				if (!deleteSucceeds) {
+					h.provider.failDeleteCalendar = true;
+					h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Recovery ⏳ 2026-12-06'));
+				}
+				const delGate = pauseFirst(h.provider.deleteCalendar.bind(h.provider));
+				h.provider.deleteCalendar = delGate.wrapped;
+
+				const clearSpy = vi.fn();
+				const tokenManager = { clear: clearSpy } as unknown as GoogleTokenManager;
+				const authFlow = {
+					matchesPendingState: vi.fn(() => true),
+					handleCallback: vi.fn(async () => {
+						h.app.secretStorage.setSecret(GOOGLE_REFRESH_TOKEN_SECRET_ID, 'rt-new');
+						return { ok: true as const };
+					}),
+				} as unknown as GoogleAuthFlow;
+				const createGate = pauseFirst(async (_url: string, _ev: DesiredEvent) => {});
+				const newProvider: CalendarProvider = {
+					discover: vi.fn(async () => {}),
+					listPrinceListsCalendars: vi.fn(async () => [
+						{ url: 'https://cal2.example.com/princelists-2/', id: 'princelists-2', displayName: 'PL 2' },
+					]),
+					createCalendar: vi.fn(), deleteCalendar: vi.fn(), calendarExists: vi.fn(async () => true),
+					listEvents: vi.fn(async () => []), createEvent: createGate.wrapped,
+					updateEvent: vi.fn(), deleteEvent: vi.fn(),
+				};
+				const phases: string[] = [];
+
+				let callbackSettled = false;
+				const callbackPromise = completeGoogleAuthCallback({
+					app: h.app, syncEngine: h.engine, authFlow, tokenManager,
+					params: { code: 'c', state: 's' },
+					providerFactory: () => newProvider,
+					onPhase: (p) => phases.push(p),
+					notify: () => {},
+				}).then((ok) => { callbackSettled = true; return ok; });
+				await vi.advanceTimersByTimeAsync(0);
+
+				const offPromise = h.engine.turnOff(true);
+				await vi.advanceTimersByTimeAsync(0);
+				createGate.release();
+				await vi.advanceTimersByTimeAsync(0);
+
+				// While deleteCalendar is still in flight, rollback waits instead of writing tokens or dropping recovery sync.
+				expect(callbackSettled).toBe(false);
+				expect(clearSpy).not.toHaveBeenCalled();
+
+				delGate.release();
+				const [turnedOff, connected] = await Promise.all([offPromise, callbackPromise]);
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(turnedOff).toBe(deleteSucceeds);
+				expect(connected).toBe(false);
+				expect(phases[phases.length - 1]).toBe('idle');
+				if (deleteSucceeds) {
+					expect(isCalendarEnabled(h.app)).toBe(false);
+					expect(loadCalendarRecord(h.app)).toBeNull();
+					expect(getCalendarTimeZone(h.app)).toBeNull();
+					expect(getGoogleRefreshToken(h.app)).toBeNull();
+					expect(h.provider.calls).toEqual(['deleteCalendar']);
+				} else {
+					expect(isCalendarEnabled(h.app)).toBe(true);
+					expect(getCalendarTimeZone(h.app)).toBe('Europe/Stockholm');
+					expect(getGoogleRefreshToken(h.app)).toBe('rt-old');
+					expect(h.provider.calls).toContain('create:Recovery');
+				}
+			}
+
+			// dispose during completeGoogleAuthCallback suppresses the finally onPhase('idle') callback.
+			const hDisposed = await createHarness({ enabled: false, initRecord: false });
+			const callbackGate = pauseFirst(async () => ({ ok: false as const, reason: 'failed' as const }));
+			const authFlow = {
+				matchesPendingState: vi.fn(() => true),
+				handleCallback: callbackGate.wrapped,
+			} as unknown as GoogleAuthFlow;
+			const phases: string[] = [];
+			const cb = completeGoogleAuthCallback({
+				app: hDisposed.app, syncEngine: hDisposed.engine, authFlow,
+				tokenManager: { clear: vi.fn() } as unknown as GoogleTokenManager,
+				params: { code: 'c', state: 's' },
+				onPhase: (p) => phases.push(p),
+				notify: () => {},
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			hDisposed.engine.dispose();
+			callbackGate.release();
+			expect(await cb).toBe(false);
+			expect(phases).toEqual(['connecting']);
+		});
 	});
 
 	test('failed switch rollback restores previous calendar record and avoids spurious calls or stale retry', async () => {

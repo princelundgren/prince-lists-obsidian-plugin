@@ -123,6 +123,7 @@ function makeEngine(turnOffResult = true): CalendarSyncEngine {
 		sendAllAgain: vi.fn(async () => {}),
 		resetHalt: vi.fn(),
 		pauseAndDrain: vi.fn(async () => {}),
+		waitForTurnOff: vi.fn(async () => {}),
 		getStopEpoch: vi.fn(() => 0),
 		isDisposed: vi.fn(() => false),
 		isAborted: vi.fn(() => false),

@@ -61,6 +61,7 @@ export class CalendarSyncEngine {
 	private pendingFullReconcile = false;
 	private readonly pendingFiles = new Set<string>();
 	private activeRun: Promise<void> | null = null;
+	private activeTurnOff: Promise<boolean> | null = null;
 	private retryTimer: number | null = null;
 	private retryAttempt = 0;
 	private outageNotified = false;
@@ -90,6 +91,13 @@ export class CalendarSyncEngine {
 	/** Clears queued work and waits for any in-flight sync run to finish. */
 	async pauseAndDrain(): Promise<void> {
 		await this.drainAndCollectPending();
+	}
+
+	/** Waits for any in-flight `turnOff` call to settle. */
+	async waitForTurnOff(): Promise<void> {
+		while (this.activeTurnOff) {
+			await this.activeTurnOff.catch(() => undefined);
+		}
 	}
 
 	private async drainAndCollectPending(): Promise<{ fullReconcile: boolean; forceDefaultHour: boolean }> {
@@ -286,7 +294,6 @@ export class CalendarSyncEngine {
 			try {
 				const ok = await this.applyFirstSignInInternal('send', undefined, undefined, undefined, forceDefaultHour);
 				if (!ok && forceDefaultHour) this.pendingForceDefaultHour = true;
-				if (this.isAborted()) return;
 			} catch (err) {
 				if (forceDefaultHour) this.pendingForceDefaultHour = true;
 				if (this.isAborted()) {
@@ -301,8 +308,17 @@ export class CalendarSyncEngine {
 		});
 	}
 
-	async turnOff(deleteCalendar: boolean): Promise<boolean> {
-		if (this.disposed) return false;
+	turnOff(deleteCalendar: boolean): Promise<boolean> {
+		if (this.disposed) return Promise.resolve(false);
+		const run = this.runTurnOff(deleteCalendar);
+		const tracked = run.finally(() => {
+			if (this.activeTurnOff === tracked) this.activeTurnOff = null;
+		});
+		this.activeTurnOff = tracked;
+		return tracked;
+	}
+
+	private async runTurnOff(deleteCalendar: boolean): Promise<boolean> {
 		this.stopEpoch++;
 		this.turningOff = true;
 		try {
