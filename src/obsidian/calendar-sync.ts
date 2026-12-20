@@ -18,8 +18,10 @@ import {
 	buildInitialRecord,
 	executeCalendarOps,
 	InFlightTracker,
+	markEventInDoubt,
 	readListDesiredEvents,
 	sha256Hex,
+	type LateReplyEvent,
 } from './calendar-sync-ops';
 
 const RETRY_DELAYS_MS = [60_000, 300_000, 900_000] as const;
@@ -34,6 +36,7 @@ export interface FirstSignInInspection {
 	desiredByFile: Map<string, DesiredEvent[]>;
 	serverIds?: Set<string>;
 	aborted?: boolean;
+	reconcileEpoch?: number;
 }
 
 export interface CalendarSyncDeps {
@@ -56,11 +59,17 @@ export class CalendarSyncEngine {
 	private readonly now: () => Date;
 	private readonly onLostRecord?: (inspection: FirstSignInInspection) => Promise<'send' | 'keep' | null>;
 	private readonly onTurnOff?: (options: { deleteCalendar: boolean; provider: CalendarProviderPreset }) => Promise<void> | void;
-	private readonly inFlight = new InFlightTracker();
+	private inFlight = new InFlightTracker();
 
 	private running = false;
 	private turningOff = false;
 	private stopEpoch = 0;
+	private sessionEpoch = 0;
+	private fullReconcileEpoch = 0;
+	private activeRecord: { calendarUrl: string; record: CalendarRecord } | null = null;
+	private inspectingCalendarUrl: string | null = null;
+	private readonly lateRepliesDuringInspect = new Map<string, LateReplyEvent>();
+	private readonly lateRepliesDuringTurnOff: Array<{ event: LateReplyEvent; calendarUrl: string; sessionEpoch: number }> = [];
 	private pendingAll = false;
 	private pendingForceDefaultHour = false;
 	private pendingFullReconcile = false;
@@ -190,6 +199,7 @@ export class CalendarSyncEngine {
 		options?: { forceDefaultHour?: boolean },
 	): Promise<FirstSignInInspection> {
 		const startEpoch = this.stopEpoch;
+		const reconcileEpoch = this.fullReconcileEpoch;
 		const abortedInspection = (): FirstSignInInspection => ({
 			ops: [],
 			desiredByFile: new Map(),
@@ -210,6 +220,7 @@ export class CalendarSyncEngine {
 				ops: diffServerEvents([...desiredByFile.values()].flat(), serverEvents, options),
 				desiredByFile,
 				serverIds: new Set(serverEvents.map((ev) => ev.id)),
+				reconcileEpoch,
 			};
 		} catch (err) {
 			if (this.isAborted(startEpoch)) return abortedInspection();
@@ -242,33 +253,51 @@ export class CalendarSyncEngine {
 		const { calendar, provider } = resolved;
 
 		const isActiveCalendar = !calendarOverride || calendarOverride.url === getChosenCalendar(this.app)?.url;
-		const data = inspection ?? await this.inspectFirstSignIn(provider, calendar, { forceDefaultHour });
-		if (this.isAborted() || data.aborted) {
-			if (mode === 'send' && isActiveCalendar && this.halted === null) {
-				this.pendingFullReconcile = true;
+		const ownInspection = isActiveCalendar && !inspection;
+		const startReconcileEpoch = inspection?.reconcileEpoch ?? this.fullReconcileEpoch;
+		let data: FirstSignInInspection;
+		let record: CalendarRecord;
+		if (ownInspection) this.beginInspection(calendar.url);
+		try {
+			data = inspection ?? await this.inspectFirstSignIn(provider, calendar, { forceDefaultHour });
+			if (this.isAborted() || data.aborted) {
+				if (mode === 'send' && isActiveCalendar && this.halted === null) {
+					this.pendingFullReconcile = true;
+				}
+				return false;
 			}
-			return false;
-		}
-		if (mode === 'keep') {
-			if (!saveCalendarRecord(this.app, buildInitialRecord(data.desiredByFile, new Set(), data.serverIds))) {
-				return this.failWriteAhead();
+			if (mode === 'keep') {
+				record = buildInitialRecord(data.desiredByFile, new Set(), data.serverIds);
+				if (isActiveCalendar) this.applyPendingInFlight(record, calendar.url);
+				if (!saveCalendarRecord(this.app, record)) {
+					return this.failWriteAhead();
+				}
+				const needsMore = isActiveCalendar && (hasAnyInDoubt(record) || this.fullReconcileEpoch !== startReconcileEpoch);
+				if (needsMore) {
+					this.ensureRetryScheduled();
+					return false;
+				}
+				this.pendingFullReconcile = false;
+				this.resetHalt();
+				return true;
 			}
-			this.pendingFullReconcile = false;
-			this.resetHalt();
-			return true;
-		}
-		const pendingIds = new Set(data.ops.map((op) => (op.kind === 'delete' ? op.id : op.event.id)));
-		const record = buildInitialRecord(data.desiredByFile, pendingIds, data.serverIds);
-		if (!saveCalendarRecord(this.app, record)) {
-			this.failWriteAhead();
-			if (this.halted === null) this.pendingFullReconcile = true;
-			return false;
+			const pendingIds = new Set(data.ops.map((op) => (op.kind === 'delete' ? op.id : op.event.id)));
+			record = buildInitialRecord(data.desiredByFile, pendingIds, data.serverIds);
+			if (isActiveCalendar) this.applyPendingInFlight(record, calendar.url);
+			if (!saveCalendarRecord(this.app, record)) {
+				this.failWriteAhead();
+				if (this.halted === null) this.pendingFullReconcile = true;
+				return false;
+			}
+		} finally {
+			if (ownInspection) this.endInspection(calendar.url);
 		}
 		const fileMap = new Map<string, string>();
 		for (const [path, events] of data.desiredByFile) {
 			for (const ev of events) fileMap.set(ev.id, path);
 		}
-		const failed = await executeCalendarOps({
+		const capturedSessionEpoch = this.sessionEpoch;
+		const failed = await this.withActiveRecord(calendar.url, record, () => executeCalendarOps({
 			app: this.app,
 			provider,
 			calendarUrl: calendar.url,
@@ -282,8 +311,9 @@ export class CalendarSyncEngine {
 			onDeleteRefused: (summary) => this.notifyDeleteRefused(summary),
 			onError: (err) => this.handleError(err),
 			onWriteAheadFailure: () => { this.failWriteAhead(); },
-			onInDoubt: () => this.scheduleRetry(),
-		});
+			onInDoubt: () => this.ensureRetryScheduled(),
+			onLateReply: (event) => this.handleLateReply(event, calendar.url, capturedSessionEpoch),
+		}));
 		if (this.isAborted()) {
 			if (isActiveCalendar && this.halted === null) {
 				this.pendingFullReconcile = true;
@@ -292,6 +322,11 @@ export class CalendarSyncEngine {
 		}
 		if (!failed) {
 			if (!saveCalendarRecord(this.app, record)) return this.failWriteAhead();
+			const needsMore = isActiveCalendar && (hasAnyInDoubt(record) || this.fullReconcileEpoch !== startReconcileEpoch);
+			if (needsMore) {
+				this.ensureRetryScheduled();
+				return false;
+			}
 			this.pendingFullReconcile = false;
 			this.resetHalt();
 			return true;
@@ -341,6 +376,7 @@ export class CalendarSyncEngine {
 	private async runTurnOff(deleteCalendar: boolean): Promise<boolean> {
 		this.stopEpoch++;
 		this.turningOff = true;
+		let turnedOff = false;
 		try {
 			const saved = await this.drainAndCollectPending();
 			if (this.disposed) return false;
@@ -367,16 +403,30 @@ export class CalendarSyncEngine {
 			await this.onTurnOff?.({ deleteCalendar, provider: activeProvider });
 			if (this.disposed) return false;
 			clearCalendarStorage(this.app);
+			this.sessionEpoch++;
+			this.inFlight = new InFlightTracker();
+			this.clearTransientLateState();
 			this.resetHalt();
+			turnedOff = true;
 			return true;
 		} finally {
 			this.turningOff = false;
+			if (!turnedOff && !this.disposed && this.lateRepliesDuringTurnOff.length > 0) {
+				const buffered = this.lateRepliesDuringTurnOff.splice(0);
+				for (const item of buffered) {
+					this.handleLateReply(item.event, item.calendarUrl, item.sessionEpoch);
+				}
+			} else {
+				this.lateRepliesDuringTurnOff.length = 0;
+			}
 		}
 	}
 
 	dispose(): void {
 		this.disposed = true;
 		this.stopEpoch++;
+		this.sessionEpoch++;
+		this.clearTransientLateState();
 		this.clearRetryTimer();
 	}
 
@@ -503,6 +553,7 @@ export class CalendarSyncEngine {
 		const record = loadCalendarRecord(this.app);
 		if (record === null) {
 			if (this.pendingFullReconcile && this.retryTimer !== null) return false;
+			this.beginInspection(calendar.url);
 			try {
 				const inspection = await this.inspectFirstSignIn(provider, calendar, { forceDefaultHour });
 				if (!this.canSync() || inspection.aborted) return false;
@@ -516,6 +567,8 @@ export class CalendarSyncEngine {
 				if (this.isAborted()) return false;
 				this.handleError(err);
 				return false;
+			} finally {
+				this.endInspection(calendar.url);
 			}
 		}
 
@@ -542,8 +595,22 @@ export class CalendarSyncEngine {
 		if (record === null) {
 			return this.runFullCheck(forceDefaultHour, resolved);
 		}
+		return this.withActiveRecord(calendar.url, record, () =>
+			this.runFilesCheckWithRecord(paths, calendar, provider, record, forceDefaultHour, isFullCheck),
+		);
+	}
+
+	private async runFilesCheckWithRecord(
+		paths: string[],
+		calendar: ChosenCalendar,
+		provider: CalendarProvider,
+		record: CalendarRecord,
+		forceDefaultHour: boolean,
+		isFullCheck: boolean,
+	): Promise<boolean> {
 		const today = dayOf(this.now());
 		const defaultHour = this.getDefaultHour();
+		const capturedSessionEpoch = this.sessionEpoch;
 		let didNetworkWork = false;
 
 		for (const path of paths) {
@@ -595,7 +662,8 @@ export class CalendarSyncEngine {
 				onDeleteRefused: (summary) => this.notifyDeleteRefused(summary),
 				onError: (err) => this.handleError(err),
 				onWriteAheadFailure: () => { this.failWriteAhead(); },
-				onInDoubt: () => this.scheduleRetry(),
+				onInDoubt: () => this.ensureRetryScheduled(),
+				onLateReply: (event) => this.handleLateReply(event, calendar.url, capturedSessionEpoch),
 			});
 			if (failed || !this.canSync()) return false;
 			didNetworkWork = true;
@@ -612,6 +680,15 @@ export class CalendarSyncEngine {
 			this.clearRetryTimer();
 		}
 		return true;
+	}
+
+	private async withActiveRecord<T>(calendarUrl: string, record: CalendarRecord, fn: () => Promise<T>): Promise<T> {
+		this.activeRecord = { calendarUrl, record };
+		try {
+			return await fn();
+		} finally {
+			if (this.activeRecord?.record === record) this.activeRecord = null;
+		}
 	}
 
 	private notifyDeleteRefused(summary: string | null): void {
@@ -663,6 +740,94 @@ export class CalendarSyncEngine {
 			this.notify("Couldn't reach the calendar server. Calendar sync will retry automatically.");
 		}
 		this.scheduleRetry(err instanceof CalendarRequestError ? err.retryAfterMs : undefined);
+	}
+
+	private beginInspection(calendarUrl: string): void {
+		this.inspectingCalendarUrl = calendarUrl;
+		this.lateRepliesDuringInspect.clear();
+	}
+
+	private endInspection(calendarUrl: string): void {
+		if (this.inspectingCalendarUrl === calendarUrl) {
+			this.inspectingCalendarUrl = null;
+			this.lateRepliesDuringInspect.clear();
+		}
+	}
+
+	private clearTransientLateState(): void {
+		this.inspectingCalendarUrl = null;
+		this.lateRepliesDuringInspect.clear();
+		this.lateRepliesDuringTurnOff.length = 0;
+	}
+
+	private requestFullReconcile(): void {
+		this.pendingFullReconcile = true;
+		this.fullReconcileEpoch++;
+	}
+
+	private applyPendingInFlight(record: CalendarRecord, calendarUrl: string): void {
+		if (this.inFlight.applyToRecord(record, calendarUrl)) {
+			this.requestFullReconcile();
+		}
+		for (const late of this.lateRepliesDuringInspect.values()) {
+			if (late.path === undefined || !markEventInDoubt(record, late.path, late.id, late.snapshot)) {
+				this.requestFullReconcile();
+			}
+		}
+		this.lateRepliesDuringInspect.clear();
+	}
+
+	private handleLateReply(event: LateReplyEvent, calendarUrl: string, capturedSessionEpoch: number): void {
+		if (this.disposed || this.sessionEpoch !== capturedSessionEpoch) {
+			return;
+		}
+		if (this.turningOff) {
+			this.lateRepliesDuringTurnOff.push({ event, calendarUrl, sessionEpoch: capturedSessionEpoch });
+			return;
+		}
+		if (!isCalendarEnabled(this.app) || getChosenCalendar(this.app)?.url !== calendarUrl) {
+			return;
+		}
+		if (this.activeRecord !== null && this.activeRecord.calendarUrl !== calendarUrl) {
+			return;
+		}
+		if (event.path === undefined) {
+			this.requestFullReconcile();
+			this.ensureRetryScheduled();
+			return;
+		}
+		if (this.activeRecord !== null) {
+			if (markEventInDoubt(this.activeRecord.record, event.path, event.id, event.snapshot)) {
+				if (!saveCalendarRecord(this.app, this.activeRecord.record)) {
+					this.requestFullReconcile();
+					this.failWriteAhead();
+					return;
+				}
+			} else {
+				this.requestFullReconcile();
+			}
+		} else {
+			if (this.inspectingCalendarUrl === calendarUrl) {
+				this.lateRepliesDuringInspect.set(event.id, event);
+			}
+			const record = loadCalendarRecord(this.app);
+			if (record !== null) {
+				if (markEventInDoubt(record, event.path, event.id, event.snapshot)) {
+					if (!saveCalendarRecord(this.app, record)) {
+						this.requestFullReconcile();
+						this.failWriteAhead();
+						return;
+					}
+				} else {
+					this.requestFullReconcile();
+				}
+			}
+		}
+		this.ensureRetryScheduled();
+	}
+
+	private ensureRetryScheduled(): void {
+		if (this.retryTimer === null) this.scheduleRetry();
 	}
 
 	private scheduleRetry(retryAfterMs?: number): void {
