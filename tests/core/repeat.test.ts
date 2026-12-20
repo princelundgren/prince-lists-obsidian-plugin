@@ -82,15 +82,19 @@ describe('addDays', () => {
 		expect(addDays('2026-01-31', 1)).toBe('2026-02-01');
 		expect(addDays('2026-03-28', 1)).toBe('2026-03-29');
 		expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
-		// Clocks fall back in America/New_York (CI) and Europe/Stockholm; local midnight + 24h repeats the day.
+		// America/New_York (CI) and Europe/Stockholm: fall-back catches local +24h; spring-forward catches local setDate.
 		expect(addDays('2026-11-01', 1)).toBe('2026-11-02');
 		expect(addDays('2026-10-25', 1)).toBe('2026-10-26');
+		expect(addDays('2026-03-08', 1)).toBe('2026-03-09');
+		expect(addDays('2026-03-29', 1)).toBe('2026-03-30');
 	});
 
-	test('steps back across spring-forward', () => {
-		// Local midnight - 24h skips the 23-hour spring-forward day in America/New_York (CI) and Europe/Stockholm.
+	test('steps back across a clock change', () => {
+		// America/New_York (CI) and Europe/Stockholm: spring-forward catches local -24h; fall-back catches local setDate.
 		expect(addDays('2026-03-09', -1)).toBe('2026-03-08');
 		expect(addDays('2026-03-30', -1)).toBe('2026-03-29');
+		expect(addDays('2026-11-02', -1)).toBe('2026-11-01');
+		expect(addDays('2026-10-26', -1)).toBe('2026-10-25');
 	});
 });
 
