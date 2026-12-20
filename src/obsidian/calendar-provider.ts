@@ -23,6 +23,7 @@ export class CalendarRequestError extends Error {
 		message: string,
 		readonly retryAfterMs?: number,
 		readonly status?: number,
+		readonly settled?: Promise<void>,
 	) {
 		super(message);
 		this.name = 'CalendarRequestError';
