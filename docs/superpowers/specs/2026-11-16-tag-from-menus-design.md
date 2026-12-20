@@ -68,7 +68,7 @@ A heading has one way: its tags are in its text, so the tag goes in the text.
   Obsidian's tag modal so it is never clipped; see
   [embedded list cards](2026-12-06-embedded-list-cards-design.md), "Popovers, menus and Open in
   list"), and still has no background or pane menu, no Tag list… and no list tags beside its title.
-  A compact nested list inside another list's notes has neither of those menus.
+  A compact nested list inside another list's notes has no heading, background or pane menu.
 
 ## The popover
 
