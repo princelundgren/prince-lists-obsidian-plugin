@@ -85,7 +85,7 @@ export async function mapGoogleError(res: Response): Promise<CalendarRequestErro
 			res.status,
 		);
 	}
-	if (res.status >= 400 && res.status < 500) {
+	if (res.status >= 400 && res.status < 500 && res.status !== 408) {
 		return new CalendarRequestError('event-refused', `Google Calendar refused request (${res.status}).`, undefined, res.status);
 	}
 	return new CalendarRequestError('transient', `Google Calendar server error (${res.status}).`, undefined, res.status);

@@ -2362,6 +2362,40 @@ describe('CalendarSyncEngine', () => {
 			expect(vi.getTimerCount()).toBe(0);
 		});
 
+		test('preserves forceDefaultHour changed while already halted and applies it on sendAllAgain', async () => {
+			const h = await createHarness({ initRecord: false });
+			h.files.set('Lists/Home.md', listText('- [ ] Morning ⏳ 2026-12-05'));
+			const existingId = `pl1-${await sha256('princelists-1\x00Lists/Home.md\x00Morning\x000')}`;
+			h.provider.events.set(existingId, {
+				id: existingId, summary: 'Morning', day: '2026-12-05', time: '09:00',
+				atDefaultHour: true, description: 'obsidian://open?vault=TestVault&file=Lists%2FHome.md', pastDays: -1,
+			});
+
+			let refused = true;
+			const origList = h.provider.listEvents.bind(h.provider);
+			h.provider.listEvents = async (url) => {
+				if (refused) throw new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403);
+				return origList(url);
+			};
+
+			await h.engine.syncAll();
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+
+			// Change default hour while halted: stays quiet and makes no requests.
+			h.provider.calls.length = 0;
+			h.defaultHour = '08:00';
+			await h.engine.syncAll({ forceDefaultHour: true });
+			expect(h.provider.calls).toEqual([]);
+			expect(h.notices).toEqual([refusedNotice(403)]);
+
+			// When server recovers and user runs Manual sync, existing default-hour event updates.
+			refused = false;
+			await h.engine.sendAllAgain();
+			expect(h.provider.calls).toEqual(['listEvents', 'update:Morning:force']);
+			expect(h.provider.events.get(existingId)?.time).toBe('08:00');
+		});
+
 		test('connectCalendarProvider surfaces listing refusal without halting an already-connected calendar', async () => {
 			const h = await createHarness();
 			h.files.set('Lists/Home.md', listText('- [ ] Existing ⏳ 2026-12-05'));

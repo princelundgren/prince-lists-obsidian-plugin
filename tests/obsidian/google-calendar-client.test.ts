@@ -565,10 +565,11 @@ describe('GoogleCalendarProvider', () => {
 		});
 	});
 
-	it('preserves HTTP status on refused listEvents responses (400 and non-permission/non-rate-limit 403)', async () => {
+	it('preserves HTTP status on refused listEvents responses (400, 403) and treats 408 as transient', async () => {
 		const responses = [
 			jsonResponse({ error: { code: 400, errors: [{ reason: 'badRequest' }] } }, 400),
 			jsonResponse({ error: { code: 403, errors: [{ reason: 'forbidden' }] } }, 403),
+			jsonResponse({ error: { code: 408, errors: [{ reason: 'requestTimeout' }] } }, 408),
 		];
 		const fetchFn = vi.fn(async () => responses.shift()!) as unknown as typeof fetch;
 		const provider = new GoogleCalendarProvider({
@@ -586,6 +587,11 @@ describe('GoogleCalendarProvider', () => {
 			kind: 'event-refused',
 			status: 403,
 			message: 'Google Calendar refused request (403).',
+		});
+		await expect(provider.listEvents(CALENDAR_URL)).rejects.toMatchObject({
+			kind: 'transient',
+			status: 408,
+			message: 'Google Calendar server error (408).',
 		});
 	});
 });

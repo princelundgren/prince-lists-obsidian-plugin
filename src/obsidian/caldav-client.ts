@@ -158,14 +158,19 @@ export class CalDavProvider implements CalendarProvider {
 			return summaries;
 		} catch (err) {
 			if (err instanceof CalendarRequestError) throw err;
-			const exists = await this.calendarExists(normalized);
-			if (!exists) throw new CalendarRequestError('calendar-missing', 'The calendar no longer exists.');
 			const message = err instanceof Error ? err.message : String(err);
 			const match = /^Collection query failed:\s+(\d{3})\b/.exec(message);
 			if (match) {
 				const status = Number(match[1]);
-				if (status >= 400 && status <= 599) throw statusError(status);
+				if (status >= 400 && status <= 599) {
+					if ((status === 404 || status === 410) && !(await this.calendarExists(normalized))) {
+						throw new CalendarRequestError('calendar-missing', 'The calendar no longer exists.');
+					}
+					throw statusError(status);
+				}
 			}
+			const exists = await this.calendarExists(normalized);
+			if (!exists) throw new CalendarRequestError('calendar-missing', 'The calendar no longer exists.');
 			throw mapUnknownError(err);
 		}
 	}
@@ -299,7 +304,7 @@ function statusError(status: number, statusText?: string, headers?: Headers): Ca
 			status,
 		);
 	}
-	if (status >= 400 && status < 500) {
+	if (status >= 400 && status < 500 && status !== 408) {
 		return new CalendarRequestError('event-refused', `Calendar server refused request (${detail}).`, undefined, status);
 	}
 	return new CalendarRequestError('transient', `Calendar server error (${detail}).`, undefined, status);

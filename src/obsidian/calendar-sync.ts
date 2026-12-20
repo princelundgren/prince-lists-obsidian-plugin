@@ -139,9 +139,16 @@ export class CalendarSyncEngine {
 	}
 
 	syncAll(options?: { forceDefaultHour?: boolean }): Promise<void> {
+		if (
+			options?.forceDefaultHour
+			&& !this.isAborted()
+			&& isCalendarEnabled(this.app)
+			&& getChosenCalendar(this.app) !== null
+		) {
+			this.pendingForceDefaultHour = true;
+		}
 		if (!this.canSync()) return Promise.resolve();
 		this.pendingAll = true;
-		if (options?.forceDefaultHour) this.pendingForceDefaultHour = true;
 		return this.drainQueue();
 	}
 
