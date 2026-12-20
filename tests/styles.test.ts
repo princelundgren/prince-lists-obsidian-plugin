@@ -2,11 +2,16 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { TAG_COLORS } from '../src/core/tag-color';
 import { THEME_COLORS } from '../src/core/theme-color';
+import { findHardCodedColors, stripCssCommentsAndStrings } from './styles-check';
 
 const styles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 
 test('styles.css has no :has(), which the community directory review warns against', () => {
-	expect(styles).not.toMatch(/:has\(/);
+	expect(stripCssCommentsAndStrings(styles)).not.toMatch(/:has\(/i);
+});
+
+test('styles.css has no hard-coded colors', () => {
+	expect(findHardCodedColors(styles)).toEqual([]);
 });
 
 test.each(THEME_COLORS)('styles.css gives the star a color for %s', (color) => {

@@ -50,8 +50,9 @@ and data safety, and owner's advocate. Their findings are folded in.
   `✔` with the date and time. Tasks sees the item as done, but not when.
 - **No Obsidian plugin can do these:** home-screen widgets, or quick entry from anywhere on the
   system. Obsidian's own iPhone widgets and Quick Capture may cover part of both, and get tried
-  during the two weeks. Reminders while Obsidian is closed come through a CalDAV calendar instead
-  ([calendar reminders](2026-12-01-calendar-reminders-design.md)).
+  during the two weeks. Reminders while Obsidian is closed come through a CalDAV calendar or
+  Google Calendar instead ([calendar reminders](2026-12-01-calendar-reminders-design.md),
+  [Google Calendar sync](2026-12-04-google-calendar-design.md)).
 - **Everything from "Technical approach" down is for the builder.** The owner doesn't need to
   review it.
 
@@ -144,8 +145,6 @@ These are wanted later, roughly in this order. The file format already leaves ro
 - **Importing from other todo apps.** Another app's lists could come in through its export or an
   integration; whether headings and notes survive is unverified.
 - **Moving old archived items** into an archive note.
-- **A command that inserts a list into a note,** instead of typing step two's `princelists` code
-  block.
 - **A "New list" button on Obsidian's New tab screen (owner, 2026-10-27).** It waits until
   Obsidian documents a route: there is no API for that screen, and adding a button there means
   changing Obsidian's own DOM. Until then, a list is created from the ribbon, the command palette
@@ -166,7 +165,9 @@ These are wanted later, roughly in this order. The file format already leaves ro
   only while Obsidian is open. Nothing can fire an alert at a set time while Obsidian is closed,
   least of all on the phone.
   - A calendar raises them instead: PrinceLists keeps the items with a date in a calendar of its
-    own ([calendar reminders](2026-12-01-calendar-reminders-design.md), **owner, 2026-12-01**).
+    own, synced through CalDAV or Google Calendar
+    ([calendar reminders](2026-12-01-calendar-reminders-design.md), **owner, 2026-12-01**;
+    [Google Calendar sync](2026-12-04-google-calendar-design.md), **owner, 2026-12-04**).
 - **Home-screen widgets and system-wide quick entry.** The API has nothing for either.
   - **Obsidian's app now has some of this itself,** as app features, not plugin APIs. They're on
     the iPhone (obsidian.md/changelog):
@@ -218,9 +219,12 @@ These are wanted later, roughly in this order. The file format already leaves ro
   unless one is agreed on in an issue first, and any network use is disclosed in the README, as
   Obsidian's developer policies require. Rendered notes show a picture linked from the web, because
   Obsidian's renderer loads it, as in any note, and the README says so **(owner, 2026-10-21)**.
-  Calendar sync talks to the CalDAV server the user enters and the hosts it names for that account,
-  only while Calendar sync is connected **(owner, 2026-12-01)**, disclosed in the README and
-  `SECURITY.md` ([calendar reminders](2026-12-01-calendar-reminders-design.md), "Privacy and security").
+  Calendar sync makes network requests only when connecting or while connected: with CalDAV, to the
+  server the user enters and the hosts it names for that account **(owner, 2026-12-01)**
+  ([calendar reminders](2026-12-01-calendar-reminders-design.md), "Privacy and security"); with
+  Google Calendar sync, to Google's OAuth and Calendar hosts and the stateless PrinceLists OAuth
+  proxy **(owner, 2026-12-04)** ([Google Calendar sync](2026-12-04-google-calendar-design.md),
+  "Privacy and security disclosure"). Both are disclosed in the README and `SECURITY.md`.
 
 ## Words used here
 
