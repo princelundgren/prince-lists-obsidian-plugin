@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { App, TFile } from 'obsidian';
 import type { ServerEventSummary } from '../../src/core/calendar-diff';
 import type { DesiredEvent } from '../../src/core/calendar-items';
-import { connectCalendarProvider, disconnectGoogleAccount } from '../../src/obsidian/calendar-connect';
+import { completeGoogleAuthCallback, connectCalendarProvider, disconnectGoogleAccount } from '../../src/obsidian/calendar-connect';
 import { CalendarRequestError, type CalendarProvider } from '../../src/obsidian/calendar-provider';
 import {
 	getCalendarPassword,
@@ -28,7 +28,7 @@ import {
 	setChosenCalendar,
 } from '../../src/obsidian/calendar-store';
 import { CalendarSyncEngine } from '../../src/obsidian/calendar-sync';
-import { GOOGLE_REFRESH_TOKEN_SECRET_ID, type GoogleTokenManager } from '../../src/obsidian/google-auth';
+import { GOOGLE_REFRESH_TOKEN_SECRET_ID, type GoogleAuthFlow, type GoogleTokenManager } from '../../src/obsidian/google-auth';
 import { askFirstSignInDiff } from '../../src/view/calendar-modals';
 
 vi.mock('../../src/view/calendar-modals', () => ({
@@ -884,12 +884,14 @@ describe('CalendarSyncEngine', () => {
 				listEvents: vi.fn(async () => []), createEvent: gate.wrapped, updateEvent: vi.fn(), deleteEvent: vi.fn(),
 			};
 
-			const connectPromise = connectCalendarProvider({ app: h.app, syncEngine: h.engine, provider: newProvider, providerPreset: 'fastmail', notify: () => {} });
+			const notices: string[] = [];
+			const connectPromise = connectCalendarProvider({ app: h.app, syncEngine: h.engine, provider: newProvider, providerPreset: 'fastmail', notify: (msg) => notices.push(msg) });
 			await vi.advanceTimersByTimeAsync(0);
 			h.engine.dispose();
 			gate.release();
 			expect(await connectPromise).toBe(false);
 			expect(newCalls).toEqual(['create:First']);
+			expect(notices).toEqual([]);
 			expect(loadCalendarRecord(h.app)).toEqual(recordBeforeSwitch);
 			expect(getChosenCalendar(h.app)).toEqual(chosenBeforeSwitch);
 			await expectNoRetry(h);
@@ -947,11 +949,10 @@ describe('CalendarSyncEngine', () => {
 
 			const inspectPromise = h.engine.inspectFirstSignIn();
 			await vi.advanceTimersByTimeAsync(0);
-			const offPromise = h.engine.turnOff(false);
+			expect(await h.engine.turnOff(false)).toBe(true);
 			readGate.release();
-			const [inspection, turnedOff] = await Promise.all([inspectPromise, offPromise]);
+			const inspection = await inspectPromise;
 
-			expect(turnedOff).toBe(true);
 			expect(inspection.aborted).toBe(true);
 			expect(h.provider.calls).toEqual([]);
 			expect(await h.engine.applyFirstSignIn('send', inspection, h.provider, { url: 'https://cal/1/', id: 'c1', name: 'PL' })).toBe(false);
@@ -1063,6 +1064,243 @@ describe('CalendarSyncEngine', () => {
 			expect(h.provider.calls).toEqual(['listEvents']);
 			expect(h.notices).toEqual([]);
 			await expectNoRetry(h);
+		});
+
+		test('turnOff racing completeGoogleAuthCallback does not resurrect wiped tokens, timezone, or record', async () => {
+			for (const phase of ['inspect', 'pauseAndDrain', 'apply'] as const) {
+				const h = await createHarness();
+				setCalendarProvider(h.app, 'google');
+				setCalendarTimeZone(h.app, 'Europe/Stockholm');
+				h.app.secretStorage.setSecret(GOOGLE_REFRESH_TOKEN_SECRET_ID, 'rt-old');
+				h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06'));
+				await h.engine.syncFile('Lists/Home.md');
+				h.provider.calls.length = 0;
+
+				const notices: string[] = [];
+				const tokenManager = { clear: vi.fn() } as unknown as GoogleTokenManager;
+				const authFlow = {
+					matchesPendingState: vi.fn(() => true),
+					handleCallback: vi.fn(async () => {
+						h.app.secretStorage.setSecret(GOOGLE_REFRESH_TOKEN_SECRET_ID, 'rt-new');
+						return { ok: true as const };
+					}),
+				} as unknown as GoogleAuthFlow;
+				const listGate = pauseFirst(async (): Promise<ServerEventSummary[]> => []);
+				const createGate = pauseFirst(async (_url: string, _ev: DesiredEvent) => {});
+				const newProvider: CalendarProvider = {
+					discover: vi.fn(async () => {}),
+					listPrinceListsCalendars: vi.fn(async () => [
+						{ url: 'https://cal2.example.com/princelists-2/', id: 'princelists-2', displayName: 'PL 2' },
+					]),
+					createCalendar: vi.fn(), deleteCalendar: vi.fn(), calendarExists: vi.fn(async () => true),
+					listEvents: phase === 'inspect' ? listGate.wrapped : vi.fn(async () => []),
+					createEvent: phase === 'apply' ? createGate.wrapped : vi.fn(async () => {}),
+					updateEvent: vi.fn(), deleteEvent: vi.fn(),
+				};
+
+				let activeSync: Promise<void> | null = null;
+				let releaseSyncGate: (() => void) | null = null;
+				if (phase === 'pauseAndDrain') {
+					h.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06', '- [ ] Third ⏳ 2026-12-07'));
+					const syncGate = pauseFirst(h.provider.createEvent.bind(h.provider));
+					releaseSyncGate = syncGate.release;
+					h.provider.createEvent = syncGate.wrapped;
+					activeSync = h.engine.syncFile('Lists/Home.md');
+					await vi.advanceTimersByTimeAsync(0);
+				}
+
+				const callbackPromise = completeGoogleAuthCallback({
+					app: h.app, syncEngine: h.engine, authFlow, tokenManager,
+					params: { code: 'c', state: 's' },
+					providerFactory: () => newProvider,
+					notify: (msg) => notices.push(msg),
+				});
+				await vi.advanceTimersByTimeAsync(0);
+
+				if (phase === 'inspect') {
+					expect(await h.engine.turnOff(false)).toBe(true);
+					listGate.release();
+				} else if (phase === 'pauseAndDrain') {
+					const offPromise = h.engine.turnOff(false);
+					await vi.advanceTimersByTimeAsync(0);
+					releaseSyncGate?.();
+					expect((await Promise.all([activeSync, offPromise]))[1]).toBe(true);
+				} else {
+					const offPromise = h.engine.turnOff(false);
+					await vi.advanceTimersByTimeAsync(0);
+					createGate.release();
+					expect(await offPromise).toBe(true);
+				}
+
+				expect(await callbackPromise).toBe(false);
+				expect(isCalendarEnabled(h.app)).toBe(false);
+				expect(loadCalendarRecord(h.app)).toBeNull();
+				expect(getCalendarTimeZone(h.app)).toBeNull();
+				expect(getGoogleRefreshToken(h.app)).toBeNull();
+				expect(notices).toEqual(['Signing in to Google Calendar…']);
+			}
+		});
+
+		test('dispose during inspectFirstSignIn rejection or pre-inspection steps aborts without notices or createCalendar', async () => {
+			// inspectFirstSignIn after dispose returns aborted even when storage has no chosen calendar.
+			const hDisposed = await createHarness({ enabled: false, initRecord: false });
+			setChosenCalendar(hDisposed.app, null);
+			hDisposed.engine.dispose();
+			expect((await hDisposed.engine.inspectFirstSignIn()).aborted).toBe(true);
+
+			// Rejected listEvents after dispose returns false from direct applyFirstSignIn instead of rejecting.
+			const hReject = await createHarness({ initRecord: false });
+			hReject.files.set('Lists/A.md', listText('- [ ] Task ⏳ 2026-12-05'));
+			let rejectList!: (err: unknown) => void;
+			hReject.provider.listEvents = async () => await new Promise<ServerEventSummary[]>((_r, reject) => { rejectList = reject; });
+			const applyPromise = hReject.engine.applyFirstSignIn('send');
+			await vi.advanceTimersByTimeAsync(0);
+			hReject.engine.dispose();
+			rejectList(new CalendarRequestError('transient', '500'));
+			expect(await applyPromise).toBe(false);
+			expect(hReject.notices).toEqual([]);
+			await expectNoRetry(hReject);
+
+			// Pre-inspection dispose stops before createCalendar and suppresses discover rejections.
+			const hConnect = await createHarness({ enabled: false, initRecord: false });
+			const listGate = pauseFirst(async () => []);
+			const createCalSpy = vi.fn(async () => ({ url: 'https://cal/new/', id: 'new', displayName: 'New' }));
+			const notices: string[] = [];
+			const connectA = connectCalendarProvider({
+				app: hConnect.app, syncEngine: hConnect.engine, providerPreset: 'icloud',
+				notify: (msg) => notices.push(msg),
+				provider: {
+					discover: vi.fn(async () => {}), listPrinceListsCalendars: listGate.wrapped,
+					createCalendar: createCalSpy, deleteCalendar: vi.fn(), calendarExists: vi.fn(async () => true),
+					listEvents: vi.fn(async () => []), createEvent: vi.fn(), updateEvent: vi.fn(), deleteEvent: vi.fn(),
+				},
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			hConnect.engine.dispose();
+			listGate.release();
+			expect(await connectA).toBe(false);
+			expect(createCalSpy).not.toHaveBeenCalled();
+			expect(notices).toEqual([]);
+
+			const hDiscover = await createHarness({ enabled: false, initRecord: false });
+			let rejectDiscover!: (err: unknown) => void;
+			const discoverNotices: string[] = [];
+			const connectB = connectCalendarProvider({
+				app: hDiscover.app, syncEngine: hDiscover.engine, providerPreset: 'icloud',
+				notify: (msg) => discoverNotices.push(msg),
+				provider: {
+					discover: async () => await new Promise<void>((_r, reject) => { rejectDiscover = reject; }),
+					listPrinceListsCalendars: vi.fn(async () => []), createCalendar: vi.fn(),
+					deleteCalendar: vi.fn(), calendarExists: vi.fn(async () => true),
+					listEvents: vi.fn(async () => []), createEvent: vi.fn(), updateEvent: vi.fn(), deleteEvent: vi.fn(),
+				},
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			hDiscover.engine.dispose();
+			rejectDiscover(new CalendarRequestError('transient', 'offline'));
+			expect(await connectB).toBe(false);
+			expect(discoverNotices).toEqual([]);
+		});
+
+		test('dispose during turnOff deleteCalendar or Google revoke stops subsequent teardown, notices, and storage writes', async () => {
+			const onTurnOff = vi.fn();
+			const h = await createHarness({ onTurnOff });
+			const delGate = pauseFirst(h.provider.deleteCalendar.bind(h.provider));
+			h.provider.deleteCalendar = delGate.wrapped;
+			const saveSpy = vi.spyOn(h.app, 'saveLocalStorage');
+
+			const off = h.engine.turnOff(true);
+			await vi.advanceTimersByTimeAsync(0);
+			saveSpy.mockClear();
+			h.engine.dispose();
+			delGate.release();
+
+			expect(await off).toBe(false);
+			expect(onTurnOff).not.toHaveBeenCalled();
+			expect(saveSpy).not.toHaveBeenCalled();
+			expect(isCalendarEnabled(h.app)).toBe(true);
+
+			// disconnectGoogleAccount suppresses notices and storage writes when disposed mid-revoke.
+			const hGoogle = await createHarness();
+			setCalendarProvider(hGoogle.app, 'google');
+			setCalendarTimeZone(hGoogle.app, 'Europe/Stockholm');
+			hGoogle.app.secretStorage.setSecret(GOOGLE_REFRESH_TOKEN_SECRET_ID, 'rt-live');
+			const clearSpy = vi.fn();
+			const tokenManager = { clear: clearSpy } as unknown as GoogleTokenManager;
+			const revokeGate = pauseFirst(async (_token: string) => false);
+			const googleSaveSpy = vi.spyOn(hGoogle.app, 'saveLocalStorage');
+			const googleSecretSpy = vi.spyOn(hGoogle.app.secretStorage, 'setSecret');
+			const notices: string[] = [];
+
+			const disc = disconnectGoogleAccount({
+				app: hGoogle.app, tokenManager, deleteCalendar: true,
+				revokeFn: revokeGate.wrapped,
+				notify: (msg) => notices.push(msg),
+				isDisposed: () => hGoogle.engine.isDisposed(),
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			googleSaveSpy.mockClear();
+			googleSecretSpy.mockClear();
+			hGoogle.engine.dispose();
+			revokeGate.release();
+			await disc;
+
+			expect(clearSpy).toHaveBeenCalledTimes(1);
+			expect(notices).toEqual([]);
+			expect(googleSaveSpy).not.toHaveBeenCalled();
+			expect(googleSecretSpy).not.toHaveBeenCalled();
+		});
+
+		test('failed turnOff(true) preserves pendingFullReconcile and pendingForceDefaultHour for the next check', async () => {
+			// 1. Aborted sendAllAgain keeps pendingFullReconcile so server-only orphans are still deleted later.
+			const hOrphan = await createHarness();
+			const orphanId = `pl1-${'a'.repeat(64)}`;
+			hOrphan.files.set('Lists/Home.md', listText('- [ ] Keep me ⏳ 2026-12-05'));
+			hOrphan.provider.events.set(orphanId, {
+				id: orphanId, summary: 'Orphan', day: '2026-12-06', time: '09:00',
+				atDefaultHour: true, description: '', pastDays: -2,
+			});
+			hOrphan.provider.failDeleteCalendar = true;
+			const createGate = pauseFirst(hOrphan.provider.createEvent.bind(hOrphan.provider));
+			hOrphan.provider.createEvent = createGate.wrapped;
+
+			const send = hOrphan.engine.sendAllAgain();
+			await vi.advanceTimersByTimeAsync(0);
+			const offOrphan = hOrphan.engine.turnOff(true);
+			await vi.advanceTimersByTimeAsync(0);
+			createGate.release();
+			expect((await Promise.all([send, offOrphan]))[1]).toBe(false);
+			expect(hOrphan.provider.events.has(orphanId)).toBe(true);
+			await expectNoRetry(hOrphan);
+
+			hOrphan.provider.calls.length = 0;
+			await hOrphan.engine.syncAll();
+			expect(hOrphan.provider.calls).toContain('listEvents');
+			expect(hOrphan.provider.calls).toContain(`delete:${orphanId}`);
+			expect(hOrphan.provider.events.has(orphanId)).toBe(false);
+
+			// 2. Aborted forceDefaultHour sync keeps pendingForceDefaultHour for the next syncAll.
+			const hHour = await createHarness();
+			hHour.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06'));
+			await hHour.engine.syncAll();
+			hHour.provider.calls.length = 0;
+			hHour.defaultHour = '08:00';
+			hHour.provider.failDeleteCalendar = true;
+			const updateGate = pauseFirst(hHour.provider.updateEvent.bind(hHour.provider));
+			hHour.provider.updateEvent = updateGate.wrapped;
+
+			const forceSync = hHour.engine.syncAll({ forceDefaultHour: true });
+			await vi.advanceTimersByTimeAsync(0);
+			const offHour = hHour.engine.turnOff(true);
+			await vi.advanceTimersByTimeAsync(0);
+			updateGate.release();
+			expect((await Promise.all([forceSync, offHour]))[1]).toBe(false);
+			expect(hHour.provider.calls).toEqual(['update:First:force', 'deleteCalendar']);
+			await expectNoRetry(hHour);
+
+			hHour.provider.calls.length = 0;
+			await hHour.engine.syncAll();
+			expect(hHour.provider.calls).toEqual(['update:First:force', 'update:Second:force']);
 		});
 	});
 
