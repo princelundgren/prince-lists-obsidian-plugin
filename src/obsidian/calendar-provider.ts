@@ -2,6 +2,7 @@ import type { ServerEventSummary } from '../core/calendar-diff';
 import type { DesiredEvent } from '../core/calendar-items';
 
 export const CALENDAR_PREFIX = 'princelists-';
+export const MAX_RETRY_DELAY_MS = 3_600_000;
 
 export interface PrinceListsCalendar {
 	url: string;
@@ -60,4 +61,18 @@ export function extractCalendarId(url: string): string | null {
 /** Ensures a collection URL ends with a single trailing slash. */
 export function ensureTrailingSlash(url: string): string {
 	return url.endsWith('/') ? url : `${url}/`;
+}
+
+/** Parses an HTTP `Retry-After` header (seconds or HTTP-date) into milliseconds, capped at `MAX_RETRY_DELAY_MS`. */
+export function parseRetryAfter(value: string | null, nowMs = Date.now()): number | undefined {
+	const trimmed = value?.trim();
+	if (!trimmed || /^[+-]/.test(trimmed)) return undefined;
+	if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+		return Math.min(Math.round(Number(trimmed) * 1000), MAX_RETRY_DELAY_MS);
+	}
+	const at = Date.parse(trimmed);
+	if (Number.isFinite(at) && Number.isFinite(nowMs)) {
+		return Math.min(Math.max(0, at - nowMs), MAX_RETRY_DELAY_MS);
+	}
+	return undefined;
 }

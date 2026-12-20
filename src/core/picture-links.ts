@@ -3,6 +3,7 @@ import { notesStartLine } from './edit-items';
 import type { RunEdit } from './follow';
 import { joinLines, splitLines, type Line } from './lines';
 import type { PlannedLineEdit } from './list-actions';
+import { scanMarkdownLine } from './markdown-images';
 import { isBlank, itemAt, parseList, type ListModel } from './parse';
 import { PICTURE_EXTENSIONS } from './picture';
 
@@ -22,11 +23,7 @@ export interface PictureLinkAt {
 	to: number;
 }
 
-const WIKI_EMBED = /!\[\[([^\]|#]+)[^\]]*\]\]/g;
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
-const ASCII_PUNCTUATION = /^[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]$/;
-const COMMONMARK_ESCAPE = /\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g;
-const MAX_PAREN_DEPTH = 32;
 
 /**
  * The picture links in `texts`, a run of lines, in reading order: `![[…]]` and `![…](…)` embeds of a
@@ -45,134 +42,19 @@ export function pictureLinks(texts: readonly string[]): PictureLink[] {
 export function embeddedFileLinks(texts: readonly string[], extensions: readonly string[]): PictureLink[] {
 	const links: PictureLink[] = [];
 	texts.forEach((text, line) => {
-		for (const match of text.matchAll(WIKI_EMBED)) {
-			const linkpath = linkpathOf(false, match[1] ?? '', extensions);
-			if (linkpath !== null) links.push({ line, from: match.index, to: match.index + match[0].length, linkpath });
+		const { images, wikiEmbeds } = scanMarkdownLine(text);
+		for (const wiki of wikiEmbeds) {
+			const hash = wiki.linkpath.indexOf('#');
+			const raw = hash < 0 ? wiki.linkpath : wiki.linkpath.slice(0, hash);
+			const linkpath = linkpathOf(false, raw, extensions);
+			if (linkpath !== null) links.push({ line, from: wiki.from, to: wiki.to, linkpath });
 		}
-		for (const match of scanMarkdownImages(text)) {
+		for (const match of images) {
 			const linkpath = linkpathOf(true, match.destination, extensions);
 			if (linkpath !== null) links.push({ line, from: match.from, to: match.to, linkpath });
 		}
 	});
 	return links.sort((a, b) => a.line - b.line || a.from - b.from);
-}
-
-interface MarkdownImageMatch {
-	from: number;
-	to: number;
-	destination: string;
-}
-
-/**
- * Scans `text` in linear time for Markdown image links `![alt](dest "title")`, allowing `<...>`
- * destinations as well as bare destinations with balanced or backslash-escaped parentheses.
- */
-function scanMarkdownImages(text: string): MarkdownImageMatch[] {
-	const matches: MarkdownImageMatch[] = [];
-	let pos = 0;
-	while (pos < text.length) {
-		const from = text.indexOf('![', pos);
-		if (from === -1) break;
-		const closeBracket = text.indexOf(']', from + 2);
-		if (closeBracket === -1) break;
-		if (text[closeBracket + 1] !== '(') {
-			pos = closeBracket + 1;
-			continue;
-		}
-		let i = skipSpaces(text, closeBracket + 2);
-		let raw: string;
-		if (text[i] === '<') {
-			i++;
-			const start = i;
-			let closed = false;
-			while (i < text.length) {
-				const ch = text[i];
-				if (ch === '\\' && isAsciiPunctuation(text[i + 1])) {
-					i += 2;
-					continue;
-				}
-				if (ch === '<' || ch === '\r' || ch === '\n') break;
-				if (ch === '>') {
-					closed = true;
-					break;
-				}
-				i++;
-			}
-			if (!closed) {
-				pos = closeBracket + 2;
-				continue;
-			}
-			raw = text.slice(start, i);
-			i++;
-		} else {
-			const start = i;
-			let depth = 0;
-			let tooDeep = false;
-			while (i < text.length) {
-				const ch = text[i];
-				if (ch === '\\' && isAsciiPunctuation(text[i + 1])) {
-					i += 2;
-					continue;
-				}
-				if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') break;
-				if (ch === '(') {
-					depth++;
-					if (depth > MAX_PAREN_DEPTH) {
-						tooDeep = true;
-						break;
-					}
-					i++;
-					continue;
-				}
-				if (ch === ')') {
-					if (depth === 0) break;
-					depth--;
-					i++;
-					continue;
-				}
-				i++;
-			}
-			if (tooDeep || i === start || depth !== 0) {
-				pos = closeBracket + 2;
-				continue;
-			}
-			raw = text.slice(start, i);
-		}
-		const afterDest = i;
-		i = skipSpaces(text, i);
-		if (i > afterDest && text[i] === '"') {
-			i++;
-			while (i < text.length) {
-				const ch = text[i];
-				if (ch === '\\' && isAsciiPunctuation(text[i + 1])) {
-					i += 2;
-					continue;
-				}
-				if (ch === '"') {
-					i++;
-					break;
-				}
-				i++;
-			}
-			i = skipSpaces(text, i);
-		}
-		if (text[i] !== ')') {
-			pos = closeBracket + 2;
-			continue;
-		}
-		matches.push({ from, to: i + 1, destination: raw.replace(COMMONMARK_ESCAPE, '$1') });
-		pos = i + 1;
-	}
-	return matches;
-}
-
-function isAsciiPunctuation(ch: string | undefined): boolean {
-	return ch !== undefined && ASCII_PUNCTUATION.test(ch);
-}
-
-function skipSpaces(text: string, i: number): number {
-	while (i < text.length && (text[i] === ' ' || text[i] === '\t')) i++;
-	return i;
 }
 
 function linkpathOf(isMarkdown: boolean, raw: string, extensions: readonly string[]): string | null {

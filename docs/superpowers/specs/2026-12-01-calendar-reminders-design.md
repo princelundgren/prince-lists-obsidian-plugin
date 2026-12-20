@@ -331,8 +331,11 @@ AGENTS.md's dependency rule: this design names both packages, and the plan's tas
   Fastmail, showing `Server URL` for Nextcloud and Custom), the user name field, a write-only
   `<input type="password">` backed per service by `app.secretStorage` (`princelists-caldav-<provider>`,
   never read back into the DOM and never using `SettingSecretControl`'s manual ID picker; **owner,
-  2026-12-04**), and a **Cancel / Test / Save** footer. Once connected, credentials collapse behind
-  one **Calendar sync** row (`Connected to <provider>. Syncs automatically when lists change.`,
+  2026-12-04**), and a **Cancel / Test / Save** footer. A password typed but not yet saved stays in
+  its field, masked, through **Test** and a failed **Save** **(call)**. When the server refuses the
+  sign-in, both say it was rejected and name the user name and app password; iCloud answers a wrong
+  sign-in with 401 or 403 **(call)**. Once connected, credentials collapse behind one
+  **Calendar sync** row (`Connected to <provider>. Syncs automatically when lists change.`,
   omitting the calendar's cached display name so renames in Apple Calendar never go stale) with
   **Manual sync** (runs immediately with no confirmation modal) and **Disconnect** **(owner,
   2026-12-08; replaces Sync now and Edit account)**. Async actions (**Test**, **Save**, **Manual
@@ -412,7 +415,8 @@ AGENTS.md's dependency rule: this design names both packages, and the plan's tas
   and 19).
 - **Many events at once:** turning the calendar on sends a create for every dated item, one request
   at a time. A 429 or 503 ends the check into the retries, waiting longer when its `Retry-After`
-  asks for it **(call)**; the record holds what was sent, so the next check goes on from there.
+  asks for it, up to an hour **(call)**; the record holds what was sent, so the next check goes on
+  from there.
 - **Writes:** a create carries `If-None-Match: *`; a 412 means the event exists, and the create
   becomes an update. An update reads the event (a `GET` of its `.ics`), changes PrinceLists' parts,
   and writes it back with `If-Match`; a 412 means the event changed since it was read, by another

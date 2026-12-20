@@ -1,4 +1,4 @@
-import { CalendarRequestError } from './calendar-provider';
+import { CalendarRequestError, parseRetryAfter } from './calendar-provider';
 import { createRequestUrlFetch } from './caldav-fetch';
 
 export const GOOGLE_OAUTH_CLIENT_ID = '1074314322902-e79556uemueviqte8rvpmfr9gpfa5e4e.apps.googleusercontent.com';
@@ -336,13 +336,4 @@ function hasRequiredScopes(rawScope: unknown): boolean {
 	if (typeof rawScope !== 'string') return false;
 	const granted = new Set(rawScope.trim().split(/\s+/));
 	return GOOGLE_REQUIRED_SCOPES.every((scope) => granted.has(scope));
-}
-
-function parseRetryAfter(value: string | null, nowMs: number): number | undefined {
-	const trimmed = value?.trim();
-	if (!trimmed) return undefined;
-	if (/^\d+(?:\.\d+)?$/.test(trimmed)) return Math.round(Number(trimmed) * 1000);
-	const at = Date.parse(trimmed);
-	if (!Number.isNaN(at)) return Math.max(0, at - nowMs);
-	return undefined;
 }

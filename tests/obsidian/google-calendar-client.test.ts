@@ -538,4 +538,30 @@ describe('GoogleCalendarProvider', () => {
 		expect(await existsProvider.calendarExists(CALENDAR_URL)).toBe(true);
 		expect(setTimeZone).toHaveBeenCalledTimes(1);
 	});
+
+	it('caps huge numeric and far-future HTTP-date Retry-After headers and ignores signed numbers', async () => {
+		const responses = [
+			jsonResponse({}, 503, { 'Retry-After': '3000000' }),
+			jsonResponse({}, 429, { 'Retry-After': 'Wed, 01 Jan 3000 00:00:00 GMT' }),
+			jsonResponse({}, 429, { 'Retry-After': '-2050' }),
+		];
+		const fetchFn = vi.fn(async () => responses.shift()!) as unknown as typeof fetch;
+		const provider = new GoogleCalendarProvider({
+			tokenManager: mockTokenManager().tokenManager,
+			fetchFn,
+		});
+
+		await expect(provider.listPrinceListsCalendars()).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: 3_600_000,
+		});
+		await expect(provider.listPrinceListsCalendars()).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: 3_600_000,
+		});
+		await expect(provider.listPrinceListsCalendars()).rejects.toMatchObject({
+			kind: 'rate-limited',
+			retryAfterMs: undefined,
+		});
+	});
 });
