@@ -124,7 +124,7 @@ export function checkReadmeParagraphs(text, path) {
 			while (listIndents.length > 0 && listIndents.at(-1).empty) {
 				listIndents.pop();
 			}
-			above = { index, endsBlock: true };
+			above = { index, endsBlock: true, inQuote: false };
 			continue;
 		}
 		if (htmlBlock !== null) {
@@ -134,7 +134,7 @@ export function checkReadmeParagraphs(text, path) {
 				if (htmlBlock.end !== UNTIL_BLANK && endsHtmlBlock(htmlBlock.end, line)) {
 					htmlBlock = null;
 				}
-				above = { index, endsBlock: true };
+				above = { index, endsBlock: true, inQuote: false };
 				continue;
 			}
 		}
@@ -152,6 +152,7 @@ export function checkReadmeParagraphs(text, path) {
 		const newItems = [];
 		let endsBlock = false;
 		let startsBlock = false;
+		let inQuote = false;
 		let htmlEnd = null;
 		let rest = '';
 
@@ -161,7 +162,7 @@ export function checkReadmeParagraphs(text, path) {
 			const isCode = !curRunsOn && indented;
 			const isRule = !indented && (
 				THEMATIC_BREAK.test(rest)
-				|| (curRunsOn && !curClosedList && SETEXT_UNDERLINE.test(rest))
+				|| (curRunsOn && !curClosedList && !above.inQuote && SETEXT_UNDERLINE.test(rest))
 			);
 			const isHeading = !indented && ATX_HEADING.test(rest);
 			const isTable = !indented && rest[0] === '|';
@@ -192,6 +193,7 @@ export function checkReadmeParagraphs(text, path) {
 				continue;
 			}
 			endsBlock = isCode || isRule || isHeading || isTable || isHtml;
+			inQuote = !endsBlock && isQuote;
 			startsBlock ||= endsBlock || isQuote;
 			break;
 		}
@@ -212,7 +214,7 @@ export function checkReadmeParagraphs(text, path) {
 				htmlBlock = { end: htmlEnd, indent: curParentCol };
 			}
 		}
-		above = { index, endsBlock };
+		above = { index, endsBlock, inQuote: runsOn && !startsBlock ? above.inQuote : inQuote };
 	}
 	return findings;
 }

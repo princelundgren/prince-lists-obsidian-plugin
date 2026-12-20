@@ -185,14 +185,22 @@ test('flags wrapped README lines starting with inline HTML, hashtags or non-list
 		'1. Released in\n   2026. Then more',
 		'- 1. Released in\n     2026. Then more',
 		'===\nwrapped line',
+		'> Quote\n--',
 	];
 	for (const sample of cases) {
 		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [`README.md:2: ${RUNS_ON}`], sample);
 	}
-	assert.deepEqual(lines(checkReadmeParagraphs('Lead text\n    line 2\n    line 3', 'README.md')), [
-		`README.md:2: ${RUNS_ON}`,
-		`README.md:3: ${RUNS_ON}`,
-	]);
+	for (const sample of [
+		'Lead text\n    line 2\n    line 3',
+		'> Quote\n===\nwrapped',
+		'> foo\nbar\n===',
+		'- > Quote\n  --\n  wrapped',
+	]) {
+		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [
+			`README.md:2: ${RUNS_ON}`,
+			`README.md:3: ${RUNS_ON}`,
+		], sample);
+	}
 });
 
 test('flags wrapped README lines continuing after inline HTML or hashtags', () => {
@@ -252,6 +260,8 @@ test('allows CommonMark headings, block HTML and ordered lists without blank lin
 		'- <details>\n  <summary>More</summary>\n  </details>',
 		'Heading\n--',
 		'- First\n-',
+		'> Quote\n---',
+		'> Quote\n> ===',
 	];
 	for (const sample of allowed) {
 		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [], sample);
