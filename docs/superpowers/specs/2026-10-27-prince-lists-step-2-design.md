@@ -881,7 +881,6 @@ These go into step one's "Not in step one" list:
   and plugins that add buttons there change Obsidian's own DOM, which this project's rules forbid.
   It waits until Obsidian documents a route. Until then, a list is created from the ribbon, the
   command palette (with any hotkey you give it) or a folder's menu.
-- **A command that inserts a list into a note,** instead of typing the code block.
 
 ## Risks to check during the build
 
