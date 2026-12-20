@@ -17,7 +17,7 @@ paragraph is useful in two ways **(owner, 2026-12-02)**:
 
 This design makes such a paragraph a **text** that can be added, edited, deleted and dragged in the
 view like an item, but light: it owns no items. It replaces
-[#525](https://github.com/princelundgren/PrinceListsObsidianPlugin/issues/525), which asked for
+[#525](https://github.com/princelundgren/prince-lists-obsidian-plugin/issues/525), which asked for
 editable text under a heading only.
 
 **How decisions are marked:** as in the [step one design](2026-10-20-prince-lists-design.md).

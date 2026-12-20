@@ -25,6 +25,7 @@ import {
 	getCalendarProvider,
 	getCalendarUsername,
 	getGoogleRefreshToken,
+	isCalendarEnabled,
 } from './obsidian/calendar-store';
 import { CalendarSyncEngine } from './obsidian/calendar-sync';
 import { createList, openNewList } from './obsidian/create-list';
@@ -159,8 +160,10 @@ export default class PrinceListsPlugin extends Plugin {
 		this.addCommand({
 			id: 'send-all-reminders-again',
 			name: 'Sync all reminders now',
-			callback: () => {
-				void this.calendarSync.sendAllAgain();
+			checkCallback: (checking) => {
+				if (!isCalendarEnabled(this.app)) return false;
+				if (!checking) void this.calendarSync.sendAllAgain();
+				return true;
 			},
 		});
 

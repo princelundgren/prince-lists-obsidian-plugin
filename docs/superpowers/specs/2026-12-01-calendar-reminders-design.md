@@ -497,7 +497,7 @@ the file asks for what the record holds, the check sends nothing.
   calendar in one `calendar-query` `REPORT`, sends only the events whose PrinceLists parts differ
   from what this device's lists ask for, deletes every `pl1-` event they don't ask for, and sets
   the record to what the lists ask for. Its confirmation says to use it on a device whose lists are
-  up to date **(call)**.
+  up to date **(call)**. The command is hidden from the command palette while Calendar sync is off.
 
 | What changed | What notices it | What it checks |
 |---|---|---|
