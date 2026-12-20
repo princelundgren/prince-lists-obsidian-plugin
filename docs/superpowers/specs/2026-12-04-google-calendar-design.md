@@ -11,7 +11,7 @@ governs:
   - src/main.ts
   - infra/**
   - .github/workflows/oauth-proxy.yml
-verified: 2026-12-05
+verified: 2026-12-18
 tracking: ["#321", "#322"]
 ---
 
@@ -298,11 +298,12 @@ talking directly to `https://www.googleapis.com/calendar/v3` through `createRequ
       `OAUTH_PROXY_CUSTOM_DOMAIN`.
   - `.github/workflows/oauth-proxy.yml`: path-filtered (`paths: ['infra/**',
     '.github/workflows/oauth-proxy.yml']`), top-level `permissions: {}`, third-party actions pinned
-    by full commit SHA, tests + `tofu fmt`/`validate` (`-lockfile=readonly`) on PRs, and an
-    environment-gated (`oauth-proxy`) deploy job on `main` with `id-token: write` scoped only to
-    that job. The deploy job bootstraps the Artifact Registry repo and Secret Manager container via
-    `-target`, verifies an `ENABLED` secret version exists before rolling out, builds and pushes a
-    digest-pinned image, and applies the full OpenTofu config.
+    by full commit SHA, tests + container image build and `/health` smoke check +
+    `tofu fmt`/`validate` (`-lockfile=readonly`) on PRs, and an environment-gated (`oauth-proxy`)
+    deploy job on `main` with `id-token: write` scoped only to that job. The deploy job bootstraps
+    the Artifact Registry repo and Secret Manager container via `-target`, verifies an `ENABLED`
+    secret version exists before rolling out, builds and pushes a digest-pinned image, and applies
+    the full OpenTofu config.
   - Ignored by `eslint.config.mts` (plugin `tsconfig.json` already includes only `src/`, `tests/`,
     and `vitest.config.ts`) and excluded from `esbuild.config.mjs` and release artifacts
     (`main.js`, `manifest.json`, `styles.css`).
