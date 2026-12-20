@@ -119,6 +119,7 @@ function findDeclarationValueRanges(css: string): Array<{ start: number; end: nu
 			const start = i + 1;
 			let j = start;
 			let innerParens = 0;
+			let innerBraces = 0;
 			while (j < css.length) {
 				const c = css.charAt(j);
 				if (c === '\\') {
@@ -127,7 +128,15 @@ function findDeclarationValueRanges(css: string): Array<{ start: number; end: nu
 				}
 				if (c === '(') innerParens++;
 				else if (c === ')' && innerParens > 0) innerParens--;
-				else if (c === '}' || (innerParens === 0 && (c === ';' || c === '{'))) break;
+				else if (c === '{') {
+					if (innerParens === 0 && innerBraces === 0) break;
+					innerBraces++;
+				} else if (c === '}') {
+					if (innerBraces === 0) break;
+					innerBraces--;
+				} else if (c === ';' && innerParens === 0 && innerBraces === 0) {
+					break;
+				}
 				j++;
 			}
 			if (j === css.length || css.charAt(j) !== '{') {
@@ -176,12 +185,13 @@ export function findHardCodedColors(css: string): string[] {
 	const stripped = stripCssCommentsAndStrings(css);
 	const ranges = findDeclarationValueRanges(stripped);
 	const matches: string[] = [];
+	const pattern = new RegExp(HARD_CODED_COLOR_SOURCE, 'gi');
 	let line = 1;
 	let lastOffset = 0;
 
 	for (const { start, end } of ranges) {
 		const value = stripped.slice(start, end);
-		const pattern = new RegExp(HARD_CODED_COLOR_SOURCE, 'gi');
+		pattern.lastIndex = 0;
 
 		for (let match = pattern.exec(value); match !== null; match = pattern.exec(value)) {
 			const matchOffset = start + match.index;

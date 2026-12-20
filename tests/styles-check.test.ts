@@ -15,6 +15,8 @@ test('findHardCodedColors catches hex literals, color functions, and named color
 		'.j { color: white; background: BLACK; border-color: var(--missing, red); }',
 		'.k { background: color-mix(in srgb, black 20%, transparent); color: light-dark(white, gray); }',
 		'@media (hover: hover) { .parent { &:hover { color: crimson; } } }',
+		'.m { border-color: red/* comment */blue; }',
+		'.n { --x: var(--y, {a: 1}); color: gold; }',
 	].join('\n');
 
 	expect(findHardCodedColors(css)).toEqual([
@@ -45,6 +47,9 @@ test('findHardCodedColors catches hex literals, color functions, and named color
 		'line 11: white',
 		'line 11: gray',
 		'line 12: crimson',
+		'line 13: red',
+		'line 13: blue',
+		'line 14: gold',
 	]);
 });
 
@@ -65,6 +70,8 @@ test('findHardCodedColors allows variables, color-mix(), @supports probes, varia
 		'\t\t--accent-1: hsl(var(--accent-h), var(--accent-s), var(--accent-l));',
 		'\t\t--accent-2: hsl(var(--accent-h) var(--accent-s) var(--accent-l) / 50%);',
 		'\t\t--custom: foo-color(1);',
+		'\t\tclip-path: url(#fade-in);',
+		'\t\tfilter: url(#12345);',
 		'\t\ttransform: scale(tan(45deg));',
 		'\t\tcontent: "#ff0000 /* not a comment \\" rgb(0 0 0) white :has(.x)";',
 		"\t\t--single-quote: '#ff0000 rgb(0 0 0) red :has(.y)';",
