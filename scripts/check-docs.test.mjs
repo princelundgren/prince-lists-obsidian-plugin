@@ -183,10 +183,16 @@ test('flags wrapped README lines starting with inline HTML, hashtags or non-list
 		'Trailing marker\n1. ',
 		'- Released in\n  2026. Then more',
 		'1. Released in\n   2026. Then more',
+		'- 1. Released in\n     2026. Then more',
+		'===\nwrapped line',
 	];
 	for (const sample of cases) {
 		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [`README.md:2: ${RUNS_ON}`], sample);
 	}
+	assert.deepEqual(lines(checkReadmeParagraphs('Lead text\n    line 2\n    line 3', 'README.md')), [
+		`README.md:2: ${RUNS_ON}`,
+		`README.md:3: ${RUNS_ON}`,
+	]);
 });
 
 test('flags wrapped README lines continuing after inline HTML or hashtags', () => {
@@ -230,6 +236,22 @@ test('allows CommonMark headings, block HTML and ordered lists without blank lin
 		'1. Step\n   <!-- comment\n   still comment -->\n2. Next',
 		'1. Step\n   <p>\n   inside p\n   </p>\n2. Next',
 		'1.     Code\n   2026. Inside?',
+		'1.     Code\n       more code\n       third line',
+		'1.     Code\n       more code\n   2026. Inside?',
+		'## Example\n\n    const a = 1;\n    const b = 2;',
+		'    # comment 1\n    # comment 2',
+		'    <div>a</div>\n    <div>b</div>',
+		'    code\nParagraph',
+		'- 1. First\n  2. Second',
+		'- <div>\n  Text inside div.\n  </div>',
+		'- <!--\n  comment\n  -->',
+		'- ## Heading\n  Paragraph under heading.',
+		'- 1.\n  Next line',
+		'1. -\nNext line',
+		'1. ### Step one\n   Do the thing.',
+		'- <details>\n  <summary>More</summary>\n  </details>',
+		'Heading\n--',
+		'- First\n-',
 	];
 	for (const sample of allowed) {
 		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [], sample);
@@ -245,6 +267,9 @@ test('allows CommonMark headings, block HTML and ordered lists without blank lin
 	]);
 	assert.deepEqual(lines(checkReadmeParagraphs('1. First\n```\ncode\n```\n   Paragraph\n2026. Wrapped', 'README.md')), [
 		`README.md:6: ${RUNS_ON}`,
+	]);
+	assert.deepEqual(lines(checkReadmeParagraphs('1. First\n   ```\n   in item\n   ```\n```\nat root\n```\n   Paragraph\n2026. Wrapped', 'README.md')), [
+		`README.md:9: ${RUNS_ON}`,
 	]);
 	assert.deepEqual(lines(checkReadmeParagraphs('<!-- comment -->\nNext line\nwrapped line', 'README.md')), [
 		`README.md:3: ${RUNS_ON}`,

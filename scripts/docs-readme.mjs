@@ -1,14 +1,9 @@
 // README paragraph-wrapping check for the docs check.
-import { ATX_HEADING, LINE_BREAK, proseLines } from './docs-markdown.mjs';
+import { ATX_HEADING, FENCE_CLOSER, FENCE_OPENER, LINE_BREAK, proseLines } from './docs-markdown.mjs';
 
-// CommonMark §4.6 HTML blocks: types 1–5 end on their closing pattern; type 6 ends at a blank line.
-const HTML_TYPE_1_TO_5 = [
-	[/^<(?:pre|script|style|textarea)(?:[ \t]|>|$)/i, /<\/(?:pre|script|style|textarea)>/i],
-	[/^<!--/, /-->/],
-	[/^<\?/, /\?>/],
-	[/^<![a-z]/i, />/],
-	[/^<!\[CDATA\[/, /\]\]>/],
-];
+// CommonMark §4.6 HTML blocks: types 1–5 end on their closing sequence; type 6 ends at a blank line.
+const HTML_TYPE_1_OPEN = /^<(?:pre|script|style|textarea)(?:[ \t]|>|$)/i;
+const HTML_TYPE_1_CLOSE = /<\/(?:pre|script|style|textarea)>/i;
 const HTML_TYPE_6_TAGS = [
 	'address', 'article', 'aside', 'base', 'basefont', 'blockquote', 'body', 'caption', 'center',
 	'col', 'colgroup', 'dd', 'details', 'dialog', 'dir', 'div', 'dl', 'dt', 'fieldset', 'figcaption',
@@ -18,18 +13,31 @@ const HTML_TYPE_6_TAGS = [
 	'tfoot', 'th', 'thead', 'title', 'tr', 'track', 'ul',
 ].join('|');
 const HTML_TYPE_6 = new RegExp(String.raw`^<\/?(?:${HTML_TYPE_6_TAGS})(?:[ \t]|\/?>|$)`, 'i');
-// A thematic break, or the underline that makes the line above a heading.
-const RULE_LINE = /^(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|=+[ \t]*)$/;
+const UNTIL_BLANK = Symbol('blank');
+const THEMATIC_BREAK = /^(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+const SETEXT_UNDERLINE = /^(?:=+|-+)[ \t]*$/;
 const LIST_MARKER = /^([-*+]|(\d{1,9})[.)])(?:[ \t]+|$)/;
 
 function matchHtmlBlock(rest) {
-	for (const [open, close] of HTML_TYPE_1_TO_5) {
-		if (open.test(rest)) {
-			return close;
-		}
+	if (HTML_TYPE_1_OPEN.test(rest)) {
+		return HTML_TYPE_1_CLOSE;
 	}
-	return HTML_TYPE_6.test(rest) ? 'blank' : null;
+	if (rest.startsWith('<!--')) {
+		return '-->';
+	}
+	if (rest.startsWith('<?')) {
+		return '?>';
+	}
+	if (/^<![a-z]/i.test(rest)) {
+		return '>';
+	}
+	if (rest.startsWith('<![CDATA[')) {
+		return ']]>';
+	}
+	return HTML_TYPE_6.test(rest) ? UNTIL_BLANK : null;
 }
+
+const endsHtmlBlock = (end, text) => typeof end === 'string' ? text.includes(end) : end.test(text);
 
 function measureIndent(line) {
 	let cols = 0;
@@ -62,7 +70,29 @@ function parseListMarker(line, cols, pos) {
 		isEmpty,
 		startsCode,
 		contentCol: cols + markerLen + padding,
+		contentPos: afterSpaces,
 	};
+}
+
+function minSkippedFenceIndent(rawLines, from, to) {
+	let minCols = Infinity;
+	let fence = null;
+	for (let i = from; i < to; i++) {
+		const line = rawLines[i];
+		if (fence) {
+			const closer = FENCE_CLOSER.exec(line)?.[1];
+			if (closer && closer[0] === fence[0] && closer.length >= fence.length) {
+				fence = null;
+			}
+			continue;
+		}
+		const opener = FENCE_OPENER.exec(line);
+		if (opener) {
+			fence = opener[1] ?? opener[2];
+			minCols = Math.min(minCols, measureIndent(line).cols);
+		}
+	}
+	return minCols;
 }
 
 // Obsidian's plugin browser keeps each line break in a README, so a wrapped paragraph breaks
@@ -75,7 +105,7 @@ export function checkReadmeParagraphs(text, path) {
 	let above = null;
 	for (const [index, line] of proseLines(text)) {
 		if (above !== null && index > above.index + 1) {
-			const fenceCols = measureIndent(rawLines[above.index + 1]).cols;
+			const fenceCols = minSkippedFenceIndent(rawLines, above.index + 1, index);
 			if (htmlBlock !== null && fenceCols < htmlBlock.indent) {
 				htmlBlock = null;
 			}
@@ -88,7 +118,7 @@ export function checkReadmeParagraphs(text, path) {
 		}
 		const { cols, pos } = measureIndent(line);
 		if (pos === line.length) {
-			if (htmlBlock?.end === 'blank') {
+			if (htmlBlock?.end === UNTIL_BLANK) {
 				htmlBlock = null;
 			}
 			while (listIndents.length > 0 && listIndents.at(-1).empty) {
@@ -101,7 +131,7 @@ export function checkReadmeParagraphs(text, path) {
 			if (cols < htmlBlock.indent) {
 				htmlBlock = null;
 			} else {
-				if (htmlBlock.end !== 'blank' && htmlBlock.end.test(line)) {
+				if (htmlBlock.end !== UNTIL_BLANK && endsHtmlBlock(htmlBlock.end, line)) {
 					htmlBlock = null;
 				}
 				above = { index, endsBlock: true };
@@ -114,27 +144,57 @@ export function checkReadmeParagraphs(text, path) {
 			nextIndents--;
 		}
 		const closedList = nextIndents < listIndents.length;
-		const parentCol = nextIndents > 0 ? listIndents[nextIndents - 1].col : 0;
-		const indented = cols - parentCol >= 4;
-		const rest = line.slice(pos);
+		let curCols = cols;
+		let curPos = pos;
+		let curParentCol = nextIndents > 0 ? listIndents[nextIndents - 1].col : 0;
+		let curRunsOn = runsOn;
+		let curClosedList = closedList;
+		const newItems = [];
+		let endsBlock = false;
+		let startsBlock = false;
+		let htmlEnd = null;
+		let rest = '';
 
-		const isRule = !indented && RULE_LINE.test(rest);
-		const isHeading = !indented && ATX_HEADING.test(rest);
-		const isTable = !indented && rest[0] === '|';
-		const htmlEnd = !indented && !isRule && !isHeading && !isTable ? matchHtmlBlock(rest) : null;
-		const isHtml = htmlEnd !== null;
-		const isQuote = !indented && rest[0] === '>';
-		const marker = !indented && !isRule && !isHeading && !isTable && !isHtml && !isQuote
-			? parseListMarker(line, cols, pos)
-			: null;
-		// CommonMark §5.2: only a non-empty bullet or 1./1) item can interrupt a paragraph.
-		const startsList = marker !== null && (
-			!runsOn
-			|| closedList
-			|| (!marker.isEmpty && (!marker.ordered || marker.number === 1))
-		);
-		const endsBlock = isRule || isHeading || isTable || isHtml;
-		const startsBlock = endsBlock || isQuote || startsList;
+		while (true) {
+			const indented = curCols - curParentCol >= 4;
+			rest = line.slice(curPos);
+			const isCode = !curRunsOn && indented;
+			const isRule = !indented && (
+				THEMATIC_BREAK.test(rest)
+				|| (curRunsOn && !curClosedList && SETEXT_UNDERLINE.test(rest))
+			);
+			const isHeading = !indented && ATX_HEADING.test(rest);
+			const isTable = !indented && rest[0] === '|';
+			htmlEnd = !indented && !isRule && !isHeading && !isTable ? matchHtmlBlock(rest) : null;
+			const isHtml = htmlEnd !== null;
+			const isQuote = !indented && rest[0] === '>';
+			const marker = !indented && !isRule && !isHeading && !isTable && !isHtml && !isQuote
+				? parseListMarker(line, curCols, curPos)
+				: null;
+			// CommonMark §5.2: only a non-empty bullet or 1./1) item can interrupt a paragraph.
+			const startsList = marker !== null && (
+				!curRunsOn
+				|| curClosedList
+				|| (!marker.isEmpty && (!marker.ordered || marker.number === 1))
+			);
+			if (startsList) {
+				startsBlock = true;
+				newItems.push({ col: marker.contentCol, empty: marker.isEmpty });
+				if (marker.isEmpty || marker.startsCode) {
+					endsBlock = true;
+					break;
+				}
+				curCols = marker.contentCol;
+				curParentCol = marker.contentCol;
+				curPos = marker.contentPos;
+				curRunsOn = false;
+				curClosedList = false;
+				continue;
+			}
+			endsBlock = isCode || isRule || isHeading || isTable || isHtml;
+			startsBlock ||= endsBlock || isQuote;
+			break;
+		}
 
 		if (runsOn && !startsBlock) {
 			findings.push({
@@ -147,13 +207,12 @@ export function checkReadmeParagraphs(text, path) {
 			for (const item of listIndents) {
 				item.empty = false;
 			}
-			if (startsList) {
-				listIndents.push({ col: marker.contentCol, empty: marker.isEmpty });
-			} else if (isHtml && (htmlEnd === 'blank' || !htmlEnd.test(rest))) {
-				htmlBlock = { end: htmlEnd, indent: parentCol };
+			listIndents.push(...newItems);
+			if (htmlEnd !== null && (htmlEnd === UNTIL_BLANK || !endsHtmlBlock(htmlEnd, rest))) {
+				htmlBlock = { end: htmlEnd, indent: curParentCol };
 			}
 		}
-		above = { index, endsBlock: endsBlock || (startsList && (marker.isEmpty || marker.startsCode)) };
+		above = { index, endsBlock };
 	}
 	return findings;
 }
