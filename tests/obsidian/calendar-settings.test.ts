@@ -123,6 +123,9 @@ function makeEngine(turnOffResult = true): CalendarSyncEngine {
 		sendAllAgain: vi.fn(async () => {}),
 		resetHalt: vi.fn(),
 		pauseAndDrain: vi.fn(async () => {}),
+		getStopEpoch: vi.fn(() => 0),
+		isDisposed: vi.fn(() => false),
+		isAborted: vi.fn(() => false),
 		inspectFirstSignIn: vi.fn(async () => ({ ops: [], desiredByFile: new Map() })),
 		applyFirstSignIn: vi.fn(async () => true),
 	} as unknown as CalendarSyncEngine;

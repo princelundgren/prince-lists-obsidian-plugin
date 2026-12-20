@@ -89,7 +89,15 @@ export class CalendarSyncEngine {
 
 	/** Clears queued work and waits for any in-flight sync run to finish. */
 	async pauseAndDrain(): Promise<void> {
+		await this.drainAndCollectPending();
+	}
+
+	private async drainAndCollectPending(): Promise<{ fullReconcile: boolean; forceDefaultHour: boolean }> {
+		let fullReconcile = false;
+		let forceDefaultHour = false;
 		const clearQueued = (): void => {
+			fullReconcile ||= this.pendingFullReconcile;
+			forceDefaultHour ||= this.pendingForceDefaultHour;
 			this.clearRetryTimer();
 			this.pendingFiles.clear();
 			this.pendingAll = false;
@@ -101,6 +109,7 @@ export class CalendarSyncEngine {
 			await this.activeRun.catch(() => undefined);
 			clearQueued();
 		}
+		return { fullReconcile, forceDefaultHour };
 	}
 
 	syncFile(path: string): Promise<void> {
@@ -153,9 +162,6 @@ export class CalendarSyncEngine {
 		calendarOverride?: ChosenCalendar,
 		options?: { forceDefaultHour?: boolean },
 	): Promise<FirstSignInInspection> {
-		const calendar = calendarOverride ?? getChosenCalendar(this.app);
-		const provider = providerOverride ?? this.createProvider();
-		if (!calendar || !provider) throw new CalendarRequestError('transient', 'Calendar sign-in is incomplete.');
 		const startEpoch = this.stopEpoch;
 		const abortedInspection = (): FirstSignInInspection => ({
 			ops: [],
@@ -164,15 +170,23 @@ export class CalendarSyncEngine {
 			aborted: true,
 		});
 		if (this.isAborted(startEpoch)) return abortedInspection();
-		const desiredByFile = await this.extractAllVaultLists(calendar.id, startEpoch);
-		if (this.isAborted(startEpoch)) return abortedInspection();
-		const serverEvents = await provider.listEvents(calendar.url);
-		if (this.isAborted(startEpoch)) return abortedInspection();
-		return {
-			ops: diffServerEvents([...desiredByFile.values()].flat(), serverEvents, options),
-			desiredByFile,
-			serverIds: new Set(serverEvents.map((ev) => ev.id)),
-		};
+		const calendar = calendarOverride ?? getChosenCalendar(this.app);
+		const provider = providerOverride ?? this.createProvider();
+		if (!calendar || !provider) throw new CalendarRequestError('transient', 'Calendar sign-in is incomplete.');
+		try {
+			const desiredByFile = await this.extractAllVaultLists(calendar.id, startEpoch);
+			if (this.isAborted(startEpoch)) return abortedInspection();
+			const serverEvents = await provider.listEvents(calendar.url);
+			if (this.isAborted(startEpoch)) return abortedInspection();
+			return {
+				ops: diffServerEvents([...desiredByFile.values()].flat(), serverEvents, options),
+				desiredByFile,
+				serverIds: new Set(serverEvents.map((ev) => ev.id)),
+			};
+		} catch (err) {
+			if (this.isAborted(startEpoch)) return abortedInspection();
+			throw err;
+		}
 	}
 
 	applyFirstSignIn(
@@ -200,8 +214,14 @@ export class CalendarSyncEngine {
 		const provider = providerOverride ?? this.createProvider();
 		if (!calendar || !provider) return false;
 
+		const isActiveCalendar = !calendarOverride || calendarOverride.url === getChosenCalendar(this.app)?.url;
 		const data = inspection ?? await this.inspectFirstSignIn(provider, calendar, { forceDefaultHour });
-		if (this.isAborted() || data.aborted) return false;
+		if (this.isAborted() || data.aborted) {
+			if (mode === 'send' && isActiveCalendar && this.halted === null) {
+				this.pendingFullReconcile = true;
+			}
+			return false;
+		}
 		if (mode === 'keep') {
 			if (!saveCalendarRecord(this.app, buildInitialRecord(data.desiredByFile, new Set(), data.serverIds))) {
 				return this.failWriteAhead();
@@ -237,7 +257,12 @@ export class CalendarSyncEngine {
 			onWriteAheadFailure: () => { this.failWriteAhead(); },
 			onInDoubt: () => this.scheduleRetry(),
 		});
-		if (this.isAborted()) return false;
+		if (this.isAborted()) {
+			if (isActiveCalendar && this.halted === null) {
+				this.pendingFullReconcile = true;
+			}
+			return false;
+		}
 		if (!failed) {
 			if (!saveCalendarRecord(this.app, record)) return this.failWriteAhead();
 			this.pendingFullReconcile = false;
@@ -260,11 +285,14 @@ export class CalendarSyncEngine {
 			this.pendingForceDefaultHour = false;
 			try {
 				const ok = await this.applyFirstSignInInternal('send', undefined, undefined, undefined, forceDefaultHour);
-				if (this.isAborted()) return;
 				if (!ok && forceDefaultHour) this.pendingForceDefaultHour = true;
-			} catch (err) {
 				if (this.isAborted()) return;
+			} catch (err) {
 				if (forceDefaultHour) this.pendingForceDefaultHour = true;
+				if (this.isAborted()) {
+					if (this.halted === null) this.pendingFullReconcile = true;
+					return;
+				}
 				this.handleError(err);
 				if (this.halted === null) {
 					this.pendingFullReconcile = true;
@@ -278,26 +306,35 @@ export class CalendarSyncEngine {
 		this.stopEpoch++;
 		this.turningOff = true;
 		try {
-			await this.pauseAndDrain();
+			const saved = await this.drainAndCollectPending();
+			const restorePending = (): void => {
+				if (this.disposed) return;
+				if (saved.fullReconcile) this.pendingFullReconcile = true;
+				if (saved.forceDefaultHour) this.pendingForceDefaultHour = true;
+			};
 			if (this.disposed) return false;
 			const calendar = getChosenCalendar(this.app);
 			const activeProvider = getCalendarProvider(this.app);
 			if (deleteCalendar && calendar) {
 				const provider = this.createProvider();
 				if (!provider) {
+					restorePending();
 					this.notify("Couldn't delete the calendar because sign-in details are missing.");
 					return false;
 				}
 				try {
 					await provider.deleteCalendar(calendar.url);
 				} catch {
+					restorePending();
 					if (!this.disposed) {
 						this.notify("Couldn't delete the calendar. Calendar sync stays on so you can try again.");
 					}
 					return false;
 				}
+				if (this.disposed) return false;
 			}
 			await this.onTurnOff?.({ deleteCalendar, provider: activeProvider });
+			if (this.disposed) return false;
 			clearCalendarStorage(this.app);
 			this.resetHalt();
 			return true;
@@ -312,7 +349,15 @@ export class CalendarSyncEngine {
 		this.clearRetryTimer();
 	}
 
-	private isAborted(sinceEpoch?: number): boolean {
+	getStopEpoch(): number {
+		return this.stopEpoch;
+	}
+
+	isDisposed(): boolean {
+		return this.disposed;
+	}
+
+	isAborted(sinceEpoch?: number): boolean {
 		return this.disposed || this.turningOff || (sinceEpoch !== undefined && this.stopEpoch !== sinceEpoch);
 	}
 
@@ -374,14 +419,14 @@ export class CalendarSyncEngine {
 				this.pendingFiles.clear();
 				try {
 					const ok = await this.applyFirstSignInInternal('send', undefined, undefined, undefined, forceDefaultHour);
-					if (this.isAborted()) break;
-					if (!ok) {
-						if (forceDefaultHour) this.pendingForceDefaultHour = true;
+					if (!ok && forceDefaultHour) this.pendingForceDefaultHour = true;
+					if (this.isAborted() || !ok) break;
+				} catch (err) {
+					if (forceDefaultHour) this.pendingForceDefaultHour = true;
+					if (this.isAborted()) {
+						if (this.halted === null) this.pendingFullReconcile = true;
 						break;
 					}
-				} catch (err) {
-					if (this.isAborted()) break;
-					if (forceDefaultHour) this.pendingForceDefaultHour = true;
 					this.handleError(err);
 					break;
 				}
@@ -394,11 +439,8 @@ export class CalendarSyncEngine {
 			const files = runAll ? null : [...this.pendingFiles];
 			this.pendingFiles.clear();
 			const ok = runAll ? await this.runFullCheck(forceDefaultHour) : await this.runFilesCheck(files ?? [], false, false);
-			if (this.isAborted()) break;
-			if (!ok) {
-				if (runAll && forceDefaultHour) this.pendingForceDefaultHour = true;
-				break;
-			}
+			if (!ok && runAll && forceDefaultHour) this.pendingForceDefaultHour = true;
+			if (this.isAborted() || !ok) break;
 		}
 	}
 
