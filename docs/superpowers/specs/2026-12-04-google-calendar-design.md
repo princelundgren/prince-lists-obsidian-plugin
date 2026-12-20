@@ -155,7 +155,7 @@ talking directly to `https://www.googleapis.com/calendar/v3` through `createRequ
 - **Recognizing PrinceLists calendars (call):** Google assigns opaque calendar IDs
   (`<random>@group.calendar.google.com`). `createCalendar` writes a stable marker
   `princelists-<16 lowercase hex>` in the calendar's `description`
-  (`PrinceLists calendar (princelists-<hex>)`). Users can freely rename or recolor the calendar in
+  (`Managed by PrinceLists (princelists-<hex>)`). Users can freely rename or recolor the calendar in
   Google Calendar.
   - `listPrinceListsCalendars` calls `GET /users/me/calendarList` (paginated), filters to
     `entry.accessRole === 'owner' && !entry.primary` (preventing shared-calendar spoofing), and
@@ -234,6 +234,13 @@ talking directly to `https://www.googleapis.com/calendar/v3` through `createRequ
     (never in the URL query string) to `https://oauth2.googleapis.com/revoke`, and always clears
     local state afterward (surfacing a notice to revoke in Google Account settings if revocation
     failed). The confirmation modal notes that deleting the calendar disconnects all devices.
+  - **Aborted sign-in (owner, 2026-12-20):** if token exchange succeeds but sign-in then stops —
+    missing required scopes (`missing-scopes`), or a canceled or failed connection after the
+    exchange — PrinceLists drops or clears the new local token (restoring any earlier Google token
+    on this device) and does not call `https://oauth2.googleapis.com/revoke`. Leaving it unrevoked
+    is deliberate: revoking would invalidate the entire user-to-client grant and sign out every
+    other device connected to the same Google account. Users who want to remove the grant can revoke
+    PrinceLists in Google Account settings.
 - **Error mapping:** `401` (after one refresh retry), missing stored refresh token, `400`/`401`
   `invalid_grant` / `invalid_client` / `unauthorized_client` from `/token`, or
   `403 insufficientPermissions` -> `unauthorized`; `404`/`410` on the calendar itself ->

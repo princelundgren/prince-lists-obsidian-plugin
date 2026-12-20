@@ -41,7 +41,7 @@ and icons, no `:has()`, and nothing from Node.js or Electron.
 - **The list is the truth; the calendar is a copy (owner).** PrinceLists owns one calendar per
   vault and keeps it in step with the vault's dated items, in one direction. An event edited or
   deleted in the calendar app is put back as the list says when its item next changes, or at once
-  with "Send all reminders again" **(owner, 2026-12-01)**.
+  with "Sync all reminders now" (or "Manual sync" in Settings) **(owner, 2026-12-01)**.
 - **It catches up when Obsidian opens, and covers every edge case (owner).** Each device sends only
   the changes made on it or brought to it **(owner, 2026-12-01)**. Below, "Keeping the calendar in
   step" and "Edge cases".
@@ -326,12 +326,14 @@ AGENTS.md's dependency rule: this design names both packages, and the plan's tas
   alias "Default reminder time") sits at the top of the section. Below it, progressive disclosure
   replaces an on/off toggle: while disconnected, one **Calendar sync** row shows a **Connect
   calendar** button; clicking it expands the guided setup — a **Calendar service** dropdown
-  **(owner, 2026-12-03)** with four choices (**Apple iCloud Calendar** default, **Fastmail**,
-  **Nextcloud**, **Custom CalDAV server**, hiding and auto-filling preset URLs for iCloud and
-  Fastmail, showing `Server URL` for Nextcloud and Custom), the user name field, a write-only
-  `<input type="password">` backed per service by `app.secretStorage` (`princelists-caldav-<provider>`,
-  never read back into the DOM and never using `SettingSecretControl`'s manual ID picker; **owner,
-  2026-12-04**), and a **Cancel / Test / Save** footer. A password typed but not yet saved stays in
+  **(owner, 2026-12-03)** with five choices (**Apple iCloud Calendar** default, **Google Calendar**,
+  **Fastmail**, **Nextcloud**, **Custom CalDAV server**; hiding and auto-filling preset URLs for
+  iCloud and Fastmail, showing `Server URL` for Nextcloud and Custom, and using the OAuth flow in
+  the [Google Calendar design](2026-12-04-google-calendar-design.md) for Google). For CalDAV
+  services, it also shows the user name field, a write-only `<input type="password">` backed per
+  service by `app.secretStorage` (`princelists-caldav-<provider>`, never read back into the DOM and
+  never using `SettingSecretControl`'s manual ID picker; **owner, 2026-12-04**),
+  and a **Cancel / Test / Save** footer. A password typed but not yet saved stays in
   its field, masked, through **Test** and a failed **Save** **(call)**. When the server refuses the
   sign-in, both say it was rejected and name the user name and app password; iCloud answers a wrong
   sign-in with 401 or 403 **(call)**. Once connected, credentials collapse behind one
@@ -366,7 +368,10 @@ AGENTS.md's dependency rule: this design names both packages, and the plan's tas
   once in a **Calendar created** popup; when 1 or more already exist, the user chooses an existing
   calendar or creates a new calendar for this vault (showing **Calendar created** when created), so
   a second vault on the same account can get its own calendar instead of joining the first vault's.
-  Two devices signing in at the same moment can still make two calendars (edge 29).
+  If sign-in fails or is aborted after creating a new calendar, PrinceLists restores any previous
+  sync record and (unless the plugin is unloading) makes a best-effort attempt to delete the new
+  calendar before rolling back credentials. Two devices signing in at the same moment can
+  still make two calendars (edge 29).
 - **Events, not to-dos (call).** A to-do (`VTODO`) lands in an app's task list or nowhere,
   depending on the app; the alert the user asked for is an event's.
 
@@ -393,8 +398,8 @@ AGENTS.md's dependency rule: this design names both packages, and the plan's tas
 - **What PrinceLists sets, and what it leaves:** it writes the summary, the start, the description
   and the trigger of its own alarm, which has a fixed `UID` (RFC 9074). It compares them by value:
   the start as a local date and time, the trigger as a duration. Every comparison, against the
-  record, at first sign-in and in "Send all reminders again" as much as against an event read
-  back, takes only the day of an alert at the default hour, so devices with different default hours
+  record, at first sign-in and in "Sync all reminders now" (or "Manual sync") as much as against an
+  event read back, takes only the day of an alert at the default hour, so devices with different default hours
   leave each other's event as it is. The record notes which alerts were at the default hour, so
   "Add time" at that same hour still counts as a change **(call)**. An update keeps everything else
   a calendar app added, such as an alarm of the user's own. When an update moves the start or the
@@ -488,13 +493,14 @@ the file asks for what the record holds, the check sends nothing.
   the record to what this device's files ask for, sending nothing, so the check that turning the
   calendar on runs finds no difference **(call)**. A brand-new calendar gets everything the vault asks for. A lost
   record (Obsidian's local storage cleared) is treated like a first sign-in.
-- **"Send all reminders again"** is a command, and a button in the settings, for when the calendar
-  and the lists disagree: after the user deleted or edited events in the calendar app, or on a
-  device whose lists are the only up-to-date copy. It waits for a running check, reads the whole
-  calendar in one `calendar-query` `REPORT`, sends only the events whose PrinceLists parts differ
-  from what this device's lists ask for, deletes every `pl1-` event they don't ask for, and sets
-  the record to what the lists ask for. Its confirmation says to use it on a device whose lists are
-  up to date **(call)**.
+- **"Sync all reminders now"** is a command, and **"Manual sync"** is the button in Settings, for
+  when the calendar and the lists disagree: after the user deleted or edited events in the calendar
+  app, or on a device whose lists are the only up-to-date copy. The action waits for a running
+  check, reads the whole calendar in one `calendar-query` `REPORT`, sends only the events whose
+  PrinceLists parts differ from what this device's lists ask for, deletes every `pl1-` event they
+  don't ask for, and sets the record to what the lists ask for. It runs immediately with no
+  confirmation modal **(owner, 2026-12-08)** (see "The calendar"). The command is hidden from the
+  command palette while Calendar sync is off.
 
 | What changed | What notices it | What it checks |
 |---|---|---|
@@ -561,9 +567,9 @@ Each one gets a test in the plan.
 20. **No network, a 429, any 5xx (507 included), or a request that hangs:** nothing is lost; the check retries
     (Requests). One notice per outage, not one per try.
 21. **Accepted (owner, 2026-12-01): an event edited or deleted in the calendar app** is put back
-    when its item next changes, or at once with "Send all reminders again". A change to another
-    item in the list doesn't put it back, since each device sends only the difference from its
-    record.
+    when its item next changes, or at once with "Sync all reminders now" (or "Manual sync" in
+    Settings). A change to another item in the list doesn't put it back, since each device sends
+    only the difference from its record.
 22. **An alert dismissed or snoozed:** the calendar app writes into the event, and the next update
     keeps what it wrote, unless that update moves the reminder (An event).
 23. **Two devices with different default hours,** while Sync brings the setting: an alert at the

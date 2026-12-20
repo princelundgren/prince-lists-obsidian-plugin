@@ -2,11 +2,16 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { TAG_COLORS } from '../src/core/tag-color';
 import { THEME_COLORS } from '../src/core/theme-color';
+import { findHardCodedColors, stripCssCommentsAndStrings } from './styles-check';
 
 const styles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 
 test('styles.css has no :has(), which the community directory review warns against', () => {
-	expect(styles).not.toMatch(/:has\(/);
+	expect(stripCssCommentsAndStrings(styles)).not.toMatch(/:has\(/i);
+});
+
+test('styles.css has no hard-coded colors', () => {
+	expect(findHardCodedColors(styles)).toEqual([]);
 });
 
 test.each(THEME_COLORS)('styles.css gives the star a color for %s', (color) => {
@@ -187,6 +192,13 @@ test('styles.css raises gallery modal above view overlays, clears mobile bottom 
 
 test('styles.css keeps mobile image overlay buttons at zero padding past Obsidian tablet button padding', () => {
 	const btn = styles.match(/\.princelists-is-mobile button\.princelists-notes-picture-btn \{([^}]*)\}/)?.[1];
+	expect(btn).toContain('padding: 0;');
+});
+
+test('styles.css sizes an embedded list\'s mobile New item button at 44 px with zero padding past Obsidian tablet button padding', () => {
+	const btn = styles.match(/\.princelists-is-mobile button\.princelists-block-new-item \{([^}]*)\}/)?.[1];
+	expect(btn).toContain('width: 44px;');
+	expect(btn).toContain('height: 44px;');
 	expect(btn).toContain('padding: 0;');
 });
 

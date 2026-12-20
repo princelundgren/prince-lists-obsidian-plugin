@@ -17,6 +17,7 @@ import {
 	headingSlug,
 	PR_PARTS,
 } from './docs-checks.mjs';
+import { checkThirdPartyNotices } from './docs-notices.mjs';
 
 const CLI = fileURLToPath(new URL('check-docs.mjs', import.meta.url));
 const TEMPLATE = readFileSync(new URL('../.github/pull_request_template.md', import.meta.url), 'utf8');
@@ -159,6 +160,130 @@ test('flags a README paragraph or list item that runs on to a second line', () =
 	assert.deepEqual(lines(checkReadmeParagraphs(readme, 'README.md')), [
 		`README.md:2: ${RUNS_ON}`,
 		`README.md:5: ${RUNS_ON}`,
+	]);
+});
+
+test('flags wrapped README lines starting with inline HTML, hashtags or non-list numbers', () => {
+	const cases = [
+		'Press the shortcut\n<kbd>Cmd</kbd> to open',
+		'Read more in\n<a href="https://example.com">the guide</a>.',
+		'Highlight with\n<span>color</span>',
+		'Format with\n<code>code</code>',
+		'Visit\n<https://example.com> for details.',
+		'Lead text\n    <div>indented 4 spaces</div>',
+		'Lead text\n    | a | b |',
+		'Lead\n</pre> more',
+		'Lead\n<pre/> more',
+		'Lead\n<![cdata[foo]]>',
+		'Works with\n#tags in notes',
+		'Not a heading\n####### seven hashes',
+		'Indented\n    ## four spaces',
+		'Released in\n2026. Then more',
+		'Updated in\n2026) Then more',
+		'See step\n2. Not a list start',
+		'Trailing marker\n1. ',
+		'- Released in\n  2026. Then more',
+		'1. Released in\n   2026. Then more',
+		'- 1. Released in\n     2026. Then more',
+		'===\nwrapped line',
+		'> Quote\n--',
+	];
+	for (const sample of cases) {
+		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [`README.md:2: ${RUNS_ON}`], sample);
+	}
+	for (const sample of [
+		'Lead text\n    line 2\n    line 3',
+		'> Quote\n===\nwrapped',
+		'> foo\nbar\n===',
+		'- > Quote\n  --\n  wrapped',
+	]) {
+		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [
+			`README.md:2: ${RUNS_ON}`,
+			`README.md:3: ${RUNS_ON}`,
+		], sample);
+	}
+});
+
+test('flags wrapped README lines continuing after inline HTML or hashtags', () => {
+	const cases = [
+		'<kbd>Cmd</kbd> opens\nthe menu.',
+		'<a href="https://example.com">Docs</a> cover\nevery feature.',
+		'<span>Inline</span> text\ncontinues here.',
+		'<code>flag</code> enables\nthe option.',
+		'<https://example.com>\nhas more.',
+		'</pre> more\nnext line.',
+		'#tags in notes\ncount for their section.',
+		'####### Seven hashes\ncontinues here.',
+	];
+	for (const sample of cases) {
+		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [`README.md:2: ${RUNS_ON}`], sample);
+	}
+});
+
+test('allows CommonMark headings, block HTML and ordered lists without blank lines', () => {
+	const allowed = [
+		'Lead text\n## Heading\nText right under the heading.\n###### Level six\n##\nText after empty heading.',
+		'Lead text\n<div>\nText inside div.\n</div>',
+		'Lead text\n<details>\n<summary>Install</summary>\nText right under HTML.\n</details>',
+		'Lead text\n<p align="center">\n  <img src="a.webp" width="200">\n  <img src="b.webp" width="200">\n</p>',
+		'Lead text\n<p align="center">Centered</p>\nNext line.',
+		'Lead text\n<!-- comment -->\nNext line.',
+		'<!--\nline one\n\nline two\n-->\nNext line.',
+		'Lead text\n<pre>\nline one\nline two\n</pre>\nNext line.',
+		'Lead text\n<?xml version="1.0"?>\n<!DOCTYPE html>\n<![CDATA[data]]>\n<pre>code</pre>',
+		'<table>\n  <tr>\n    <td>One</td>\n    <td>Two</td>\n  </tr>\n</table>',
+		'Lead text\n1. First step\n2. Second step\n3. Third step',
+		'Lead text\n1) First paren\n2) Second paren',
+		'1. First\n   - nested bullet\n2. Second',
+		'1. First\n   1. Nested one\n   2. Nested two\n2. Second',
+		'## Steps\n2. Starting at two\n3. Then three',
+		'1. First\n\n   Second paragraph\n2. Second',
+		'1.\n   First line of item',
+		'## Heading\n1.\nNext line',
+		'-\nNext line',
+		'1. Step\n   ```\n   code\n   ```\n   Para\n2. Next',
+		'1. Step\n   <!-- comment\n   still comment -->\n2. Next',
+		'1. Step\n   <p>\n   inside p\n   </p>\n2. Next',
+		'1.     Code\n   2026. Inside?',
+		'1.     Code\n       more code\n       third line',
+		'1.     Code\n       more code\n   2026. Inside?',
+		'## Example\n\n    const a = 1;\n    const b = 2;',
+		'    # comment 1\n    # comment 2',
+		'    <div>a</div>\n    <div>b</div>',
+		'    code\nParagraph',
+		'- 1. First\n  2. Second',
+		'- <div>\n  Text inside div.\n  </div>',
+		'- <!--\n  comment\n  -->',
+		'- ## Heading\n  Paragraph under heading.',
+		'- 1.\n  Next line',
+		'1. -\nNext line',
+		'1. ### Step one\n   Do the thing.',
+		'- <details>\n  <summary>More</summary>\n  </details>',
+		'Heading\n--',
+		'- First\n-',
+		'> Quote\n---',
+		'> Quote\n> ===',
+	];
+	for (const sample of allowed) {
+		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [], sample);
+	}
+	assert.deepEqual(lines(checkReadmeParagraphs('1. First\n   wrapped line\n2. Second', 'README.md')), [
+		`README.md:2: ${RUNS_ON}`,
+	]);
+	assert.deepEqual(lines(checkReadmeParagraphs('1. First\n\nParagraph\n2026. Wrapped year', 'README.md')), [
+		`README.md:4: ${RUNS_ON}`,
+	]);
+	assert.deepEqual(lines(checkReadmeParagraphs('1.\n\n   Paragraph\n2026. Wrapped year', 'README.md')), [
+		`README.md:4: ${RUNS_ON}`,
+	]);
+	assert.deepEqual(lines(checkReadmeParagraphs('1. First\n```\ncode\n```\n   Paragraph\n2026. Wrapped', 'README.md')), [
+		`README.md:6: ${RUNS_ON}`,
+	]);
+	assert.deepEqual(lines(checkReadmeParagraphs('1. First\n   ```\n   in item\n   ```\n```\nat root\n```\n   Paragraph\n2026. Wrapped', 'README.md')), [
+		`README.md:9: ${RUNS_ON}`,
+	]);
+	assert.deepEqual(lines(checkReadmeParagraphs('<!-- comment -->\nNext line\nwrapped line', 'README.md')), [
+		`README.md:3: ${RUNS_ON}`,
 	]);
 });
 
@@ -602,4 +727,173 @@ test('the command checks a title that starts with "-" and a description file', (
 	const mistyped = run('--pr-body', 'body.txt');
 	assert.equal(mistyped.status, 1);
 	assert.match(mistyped.stderr, /ERR_PARSE_ARGS_UNKNOWN_OPTION/);
+});
+
+test('checks THIRD_PARTY_NOTICES npm package versions against package-lock.json', () => {
+	const notices = [
+		'Intro text mentioning https://www.npmjs.com/package/ignored-in-prose.',
+		'',
+		'================================================================================',
+		'commonmark 0.31.2 (https://www.npmjs.com/package/commonmark)',
+		'================================================================================',
+		'',
+		'BSD license text.',
+		'',
+		'================================================================================',
+		'@codemirror/lang-markdown 6.5.2 (https://www.npmjs.com/package/@codemirror/lang-markdown)',
+		'================================================================================',
+		'',
+		'MIT License',
+		'',
+		'================================================================================',
+		'obsidian-tasks 8.6.0 (https://github.com/obsidian-tasks-group/obsidian-tasks)',
+		'================================================================================',
+		'',
+		'MIT License',
+		'',
+		'================================================================================',
+		'missing-pkg 1.0.0 (https://www.npmjs.com/package/missing-pkg)',
+		'================================================================================',
+		'',
+		'================================================================================',
+		'wrong-name 1.0.0 (https://www.npmjs.com/package/right-name)',
+		'================================================================================',
+		'',
+		'================================================================================',
+		'extra-path 1.0.0 (https://www.npmjs.com/package/extra-path/v/1.0.0)',
+		'================================================================================',
+		'',
+		'================================================================================',
+		'no-version (https://www.npmjs.com/package/no-version)',
+		'================================================================================',
+		'',
+		'================================================================================',
+		'bad-query 1.0.0 (https://www.npmjs.com/package/bad-query?activeTab=code)',
+		'================================================================================',
+		'',
+		'================================================================================',
+		'bad-hash 1.0.0 (https://www.npmjs.com/package/bad-hash#readme)',
+		'================================================================================',
+		'',
+		'================================================================================',
+		'typo-url 1.0.0 (https://www.npmjs.com/packages/typo-url)',
+		'================================================================================',
+		'',
+		'================================================================================',
+		'no-scheme 1.0.0 (www.npmjs.com/package/no-scheme)',
+		'================================================================================',
+		'',
+		'================================================================================',
+		'@scope 1.0.0 (https://www.npmjs.com/package/@scope)',
+		'================================================================================',
+		'',
+		'================================================================================',
+		'commonmark/node_modules/entities 3.0.1 (https://www.npmjs.com/package/commonmark/node_modules/entities)',
+		'================================================================================',
+	].join('\n');
+	const lock = {
+		packages: {
+			'node_modules/commonmark': { version: '0.31.2' },
+			'node_modules/commonmark/node_modules/entities': { version: '3.0.1' },
+			'node_modules/@codemirror/lang-markdown': { version: '6.5.3' },
+			'node_modules/right-name': { version: '1.0.0' },
+		},
+	};
+	assert.deepEqual(lines(checkThirdPartyNotices(notices, lock, 'THIRD_PARTY_NOTICES')), [
+		'THIRD_PARTY_NOTICES:10: @codemirror/lang-markdown is listed as 6.5.2, but package-lock.json has 6.5.3',
+		'THIRD_PARTY_NOTICES:22: missing-pkg is not a runtime dependency in package-lock.json',
+		'THIRD_PARTY_NOTICES:26: notice package "wrong-name" does not match npm URL package "right-name"',
+		'THIRD_PARTY_NOTICES:30: malformed npm notice header "extra-path 1.0.0 (https://www.npmjs.com/package/extra-path/v/1.0.0)": expected "<package> <version> (https://www.npmjs.com/package/<package>)"',
+		'THIRD_PARTY_NOTICES:34: malformed npm notice header "no-version (https://www.npmjs.com/package/no-version)": expected "<package> <version> (https://www.npmjs.com/package/<package>)"',
+		'THIRD_PARTY_NOTICES:38: malformed npm notice header "bad-query 1.0.0 (https://www.npmjs.com/package/bad-query?activeTab=code)": expected "<package> <version> (https://www.npmjs.com/package/<package>)"',
+		'THIRD_PARTY_NOTICES:42: malformed npm notice header "bad-hash 1.0.0 (https://www.npmjs.com/package/bad-hash#readme)": expected "<package> <version> (https://www.npmjs.com/package/<package>)"',
+		'THIRD_PARTY_NOTICES:46: malformed npm notice header "typo-url 1.0.0 (https://www.npmjs.com/packages/typo-url)": expected "<package> <version> (https://www.npmjs.com/package/<package>)"',
+		'THIRD_PARTY_NOTICES:50: malformed npm notice header "no-scheme 1.0.0 (www.npmjs.com/package/no-scheme)": expected "<package> <version> (https://www.npmjs.com/package/<package>)"',
+		'THIRD_PARTY_NOTICES:54: malformed npm notice header "@scope 1.0.0 (https://www.npmjs.com/package/@scope)": expected "<package> <version> (https://www.npmjs.com/package/<package>)"',
+		'THIRD_PARTY_NOTICES:58: malformed npm notice header "commonmark/node_modules/entities 3.0.1 (https://www.npmjs.com/package/commonmark/node_modules/entities)": expected "<package> <version> (https://www.npmjs.com/package/<package>)"',
+	]);
+});
+
+test('passes matching THIRD_PARTY_NOTICES headers with CRLF endings, trailing banner spaces, and nested runtime packages', () => {
+	const notices = [
+		'===   ',
+		'@lezer/markdown 1.8.3 (HTTPS://npmjs.org/package/@lezer/markdown/)',
+		'===   ',
+		'',
+		'===',
+		'entities 3.0.1 (https://www.npmjs.com/package/entities)',
+		'===',
+		'',
+		'===',
+		'dev-only 1.0.0 (https://www.npmjs.com/package/dev-only)',
+		'===',
+		'',
+		'===',
+		'dev-opt 1.0.0 (https://www.npmjs.com/package/dev-opt)',
+		'===',
+		'',
+		'===',
+		'shared 2.0.0 (https://www.npmjs.com/package/shared)',
+		'===',
+		'',
+		'===',
+		'shared 3.0.0 (https://www.npmjs.com/package/shared)',
+		'===',
+	].join('\r\n');
+	const lock = {
+		packages: {
+			'node_modules/@lezer/markdown': { version: '1.8.3' },
+			'node_modules/entities': { version: '9.0.0', dev: true },
+			'node_modules/commonmark/node_modules/entities': { version: '3.0.1' },
+			'node_modules/dev-only': { version: '1.0.0', dev: true },
+			'node_modules/other/node_modules/dev-opt': { version: '1.0.0', devOptional: true },
+			'node_modules/a/node_modules/shared': { version: '2.0.0' },
+			'node_modules/b/node_modules/shared': { version: '1.0.0' },
+		},
+	};
+	assert.deepEqual(lines(checkThirdPartyNotices(notices, lock)), [
+		'THIRD_PARTY_NOTICES:10: dev-only is not a runtime dependency in package-lock.json',
+		'THIRD_PARTY_NOTICES:14: dev-opt is not a runtime dependency in package-lock.json',
+		'THIRD_PARTY_NOTICES:22: shared is listed as 3.0.0, but package-lock.json has 1.0.0, 2.0.0',
+	]);
+	assert.deepEqual(lines(checkThirdPartyNotices(notices, {})), [
+		'THIRD_PARTY_NOTICES:2: @lezer/markdown is not a runtime dependency in package-lock.json',
+		'THIRD_PARTY_NOTICES:6: entities is not a runtime dependency in package-lock.json',
+		'THIRD_PARTY_NOTICES:10: dev-only is not a runtime dependency in package-lock.json',
+		'THIRD_PARTY_NOTICES:14: dev-opt is not a runtime dependency in package-lock.json',
+		'THIRD_PARTY_NOTICES:18: shared is not a runtime dependency in package-lock.json',
+		'THIRD_PARTY_NOTICES:22: shared is not a runtime dependency in package-lock.json',
+	]);
+});
+
+test('the command checks THIRD_PARTY_NOTICES against package-lock.json when both exist', (t) => {
+	const repo = mkdtempSync(join(tmpdir(), 'check-docs-'));
+	t.after(() => rmSync(repo, { recursive: true, force: true }));
+	execFileSync('git', ['init', '-q'], { cwd: repo });
+	writeFileSync(join(repo, 'README.md'), 'Gray\n');
+	writeFileSync(join(repo, 'package-lock.json'), JSON.stringify({
+		packages: {
+			'node_modules/@lezer/markdown': { version: '1.8.3' },
+		},
+	}));
+	const makeNotices = (version) => [
+		'===',
+		`@lezer/markdown ${version} (https://www.npmjs.com/package/@lezer/markdown)`,
+		'===',
+		'',
+		'Copyright (c) Felix Böhm',
+	].join('\n');
+	writeFileSync(join(repo, 'THIRD_PARTY_NOTICES'), makeNotices('1.8.1'));
+
+	const failing = spawnSync(process.execPath, [CLI], { cwd: repo, encoding: 'utf8' });
+	assert.equal(failing.status, 1);
+	assert.deepEqual(failing.stdout.trim().split('\n'), [
+		'THIRD_PARTY_NOTICES:2: @lezer/markdown is listed as 1.8.1, but package-lock.json has 1.8.3',
+		'1 problem found.',
+	]);
+
+	writeFileSync(join(repo, 'THIRD_PARTY_NOTICES'), makeNotices('1.8.3'));
+	const passing = spawnSync(process.execPath, [CLI], { cwd: repo, encoding: 'utf8' });
+	assert.equal(passing.status, 0);
+	assert.equal(passing.stdout.trim(), 'Docs check passed: 1 files.');
 });
