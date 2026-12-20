@@ -219,10 +219,11 @@ export async function executeCalendarOps(ctx: ExecuteOpsContext): Promise<boolea
 			if (err instanceof CalendarRequestError && err.settled) {
 				const pendingEvent: LateReplyEvent = { path, id, snapshot: snapshot ? { ...snapshot } : null };
 				inFlight.markTimedOut(calendarUrl, pendingEvent);
-				void err.settled.then(() => {
+				const onSettled = (): void => {
 					inFlight.finishLate(id, calendarUrl);
 					ctx.onLateReply?.(pendingEvent);
-				}).catch(() => undefined);
+				};
+				void err.settled.then(onSettled, onSettled).catch(() => undefined);
 				if (isAborted()) return true;
 				ctx.onError(err);
 				return true;

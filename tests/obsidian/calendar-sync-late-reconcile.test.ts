@@ -227,6 +227,11 @@ describe('CalendarSyncEngine reconciliation and lifecycle with late replies', ()
 		const lateCreate = deferred<void>();
 		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
 		await h.engine.syncFile('Lists/Home.md');
+		const id = Object.keys(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0] as string;
+		await h.engine.pauseAndDrain();
+		saveCalendarRecord(h.app, {});
+		h.files.set('Lists/Home.md', listText('- [x] Item ⏳ 2026-12-05'));
+		h.events.set(id, { id, summary: 'Item', day: '2026-12-05', time: '09:00', atDefaultHour: true, description: '', pastDays: -1 });
 
 		const deleteCalGate = deferred<void>();
 		h.provider.deleteCalendar = async () => {
@@ -240,10 +245,12 @@ describe('CalendarSyncEngine reconciliation and lifecycle with late replies', ()
 		await vi.advanceTimersByTimeAsync(0);
 		deleteCalGate.resolve();
 		expect(await off).toBe(false);
+		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBe(true);
 		expect(vi.getTimerCount()).toBe(1);
 
 		await vi.advanceTimersByTimeAsync(300_000);
-		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0]?.inDoubt).toBeUndefined();
+		expect(h.events.has(id)).toBe(false);
+		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']).toEqual({});
 		expect(vi.getTimerCount()).toBe(0);
 		h.engine.dispose();
 	});
@@ -331,5 +338,130 @@ describe('CalendarSyncEngine reconciliation and lifecycle with late replies', ()
 		const epochB = tracker.begin(id, urlB);
 		tracker.finishLate(id, urlA);
 		expect(tracker.finish(id, epochB, urlB)).toBe(true);
+	});
+
+	test('applyFirstSignIn while halted clears halt and schedules retries when timed-out event stays inDoubt', async () => {
+		for (const mode of ['keep', 'send'] as const) {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+			const lateCreate = deferred<void>();
+			const origCreate = h.provider.createEvent.bind(h.provider);
+			let step = 0;
+			h.provider.createEvent = async (url: string, ev: DesiredEvent) => {
+				step++;
+				if (step === 1) throw timeoutError(lateCreate.promise);
+				if (step === 2) throw new CalendarRequestError('unauthorized', '401');
+				return origCreate(url, ev);
+			};
+
+			await h.engine.syncFile('Lists/Home.md');
+			const id = Object.keys(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0] as string;
+			h.files.set('Lists/Other.md', listText('- [ ] Trigger ⏳ 2026-12-06'));
+			await h.engine.syncFile('Lists/Other.md');
+			expect(vi.getTimerCount()).toBe(0);
+
+			h.files.delete('Lists/Other.md');
+			await h.engine.applyFirstSignIn(mode);
+			expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBe(true);
+			expect(vi.getTimerCount()).toBe(1);
+
+			lateCreate.resolve();
+			await vi.advanceTimersByTimeAsync(0);
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBeUndefined();
+			expect(vi.getTimerCount()).toBe(0);
+			h.engine.dispose();
+		}
+	});
+
+	test('orphan late reply on old active calendar does not pollute applyFirstSignIn for a new calendar override', async () => {
+		const h = await createHarness();
+		const orphanId = `pl1-${'e'.repeat(64)}`;
+		h.events.set(orphanId, { id: orphanId, summary: 'Orphan', day: '2026-12-05', time: '09:00', atDefaultHour: true, description: '', pastDays: 0 });
+		const lateOrphan = deferred<void>();
+		h.provider.deleteEvent = async () => { throw timeoutError(lateOrphan.promise); };
+		await h.engine.sendAllAgain();
+		await h.engine.pauseAndDrain();
+
+		const calB = { url: 'https://cal.example.com/princelists-2/', id: 'princelists-2', name: 'PL2' };
+		const providerB: CalendarProvider = {
+			...h.provider,
+			listEvents: vi.fn(async () => []),
+		};
+		const inspectionB = await h.engine.inspectFirstSignIn(providerB, calB);
+
+		// Old calendar A's orphan delete settles late before applyFirstSignIn runs for clean calendar B.
+		lateOrphan.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+
+		const ok = await h.engine.applyFirstSignIn('keep', inspectionB, providerB, calB);
+		expect(ok).toBe(true);
+		expect(vi.getTimerCount()).toBe(0);
+		h.engine.dispose();
+	});
+
+	test('failed turnOff(true) while an active retry is running re-arms retries', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Item ⏳ 2026-12-05'));
+		const lateCreate = deferred<void>();
+		const retryEntered = deferred<void>();
+		const retryGate = deferred<void>();
+		const origUpdate = h.provider.updateEvent.bind(h.provider);
+		let gatedOnce = false;
+		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
+		h.provider.updateEvent = async (url: string, ev: DesiredEvent, options?: { forceDefaultHour?: boolean }) => {
+			if (!gatedOnce) {
+				gatedOnce = true;
+				retryEntered.resolve();
+				await retryGate.promise;
+			}
+			return origUpdate(url, ev, options);
+		};
+
+		await h.engine.syncFile('Lists/Home.md');
+		lateCreate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+
+		// Advance to fire the retry timer so retryTimer is null while the retry syncAll() is awaiting retryGate.
+		const retryPromise = vi.advanceTimersByTimeAsync(60_000);
+		await retryEntered.promise;
+		expect(vi.getTimerCount()).toBe(0);
+
+		h.provider.deleteCalendar = async () => { throw new CalendarRequestError('transient', '500'); };
+		const off = h.engine.turnOff(true);
+		await vi.advanceTimersByTimeAsync(0);
+		retryGate.resolve();
+		await retryPromise;
+		expect(await off).toBe(false);
+		expect(vi.getTimerCount()).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(300_000);
+		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0]?.inDoubt).toBeUndefined();
+		expect(vi.getTimerCount()).toBe(0);
+		h.engine.dispose();
+	});
+
+	test('rejecting CalendarRequestError.settled still releases InFlightTracker and runs late-reply handler', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Item ⏳ 2026-12-05'));
+		const lateReject = deferred<void>();
+		const origCreate = h.provider.createEvent.bind(h.provider);
+		let failOnce = true;
+		h.provider.createEvent = async (url: string, ev: DesiredEvent) => {
+			if (failOnce) {
+				failOnce = false;
+				throw new CalendarRequestError('transient', 'Timed out.', undefined, undefined, lateReject.promise);
+			}
+			return origCreate(url, ev);
+		};
+
+		await h.engine.syncFile('Lists/Home.md');
+		lateReject.reject(new Error('late failure'));
+		await vi.advanceTimersByTimeAsync(0);
+
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0]?.inDoubt).toBeUndefined();
+		expect(vi.getTimerCount()).toBe(0);
+		h.engine.dispose();
 	});
 });
