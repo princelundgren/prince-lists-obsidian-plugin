@@ -1,7 +1,7 @@
 ---
 status: building
 verified: 2026-12-20
-governs: [.github/workflows/gemini-code-review.yml]
+governs: [.github/workflows/gemini-code-review.yml, .github/workflows/obsidian-review.yml, .github/workflows/oauth-proxy.yml]
 ---
 
 # PrinceLists: the pull request review agent
@@ -54,8 +54,8 @@ The review's settings below are the shared workflow's (`v1`).
   pull request that falls behind `main` still needs its branch updated before it merges.
 - **A ruleset for tags** covers creating, updating and deleting them, since a pushed tag starts
   the release workflow. Only the repository admin role bypasses it.
-- **Actions** allow only GitHub's own actions (not other verified creators) and the patterns below;
-  runs from outside contributors' fork pull requests wait for approval:
+- **Actions** require approval for runs from outside contributors' fork pull requests, and allow
+  only GitHub's own actions (not other verified creators) and the patterns below:
   - `princelundgren/prince-gemini-pr-review-workflow/*` for the Gemini pull request review
     (`gemini-code-review.yml`).
   - `princelundgren/prince-ssm-secrets-action@*` and `aws-actions/configure-aws-credentials@*` for
