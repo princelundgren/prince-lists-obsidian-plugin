@@ -1,6 +1,6 @@
 ---
 status: building
-verified: 2026-12-07
+verified: 2026-12-20
 governs: [.github/workflows/gemini-code-review.yml]
 ---
 
@@ -54,7 +54,15 @@ The review's settings below are the shared workflow's (`v1`).
   pull request that falls behind `main` still needs its branch updated before it merges.
 - **A ruleset for tags** covers creating, updating and deleting them, since a pushed tag starts
   the release workflow. Only the repository admin role bypasses it.
-- **Actions** allow only GitHub's own actions, `princelundgren/prince-gemini-pr-review-workflow/*`
-  for the Gemini review, and the token reader (`princelundgren/prince-ssm-secrets-action` with
-  `aws-actions/configure-aws-credentials`). Runs from outside contributors' fork pull requests wait
-  for approval.
+- **Actions** allow only GitHub's own actions (not other verified creators) and the patterns below;
+  runs from outside contributors' fork pull requests wait for approval:
+  - `princelundgren/prince-gemini-pr-review-workflow/*` for the Gemini pull request review
+    (`gemini-code-review.yml`).
+  - `princelundgren/prince-ssm-secrets-action@*` and `aws-actions/configure-aws-credentials@*` for
+    reading secrets from AWS SSM over OIDC inside the called review workflow.
+  - `obsidianmd/obsidian-workflows@*` for the Obsidian community directory review check
+    (`obsidian-review.yml`).
+  - `opentofu/setup-opentofu@*` for validating and applying the OAuth proxy's OpenTofu
+    configuration (`oauth-proxy.yml`).
+  - `google-github-actions/auth@*` and `google-github-actions/setup-gcloud@*` for Google Cloud
+    authentication and CLI steps when deploying the OAuth proxy (`oauth-proxy.yml`).
