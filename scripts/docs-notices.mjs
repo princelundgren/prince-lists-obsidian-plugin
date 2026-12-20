@@ -4,7 +4,7 @@ import { LINE_BREAK } from './docs-markdown.mjs';
 const BANNER = /^[ \t]*={3,}[ \t]*$/;
 const HEADER = /^(\S+)\s+(\S+)\s+\((https?:\/\/[^)\s]+)\)$/i;
 const HAS_NPM_URL = /\bnpmjs\.(?:com|org)\b/i;
-const NPM_PACKAGE_URL = /^https?:\/\/(?:www\.)?npmjs\.(?:com|org)\/package\/([^/?#\s][^?#\s]*?)\/?$/i;
+const NPM_PACKAGE_URL = /^https?:\/\/(?:www\.)?npmjs\.(?:com|org)\/package\/(@[^/?#\s]+\/[^/?#\s]+|[^@/?#\s][^/?#\s]*)\/?$/i;
 
 function findRuntimeVersions(packages, slug) {
 	const topKey = `node_modules/${slug}`;
@@ -60,7 +60,7 @@ export function checkThirdPartyNotices(text, lock, path = 'THIRD_PARTY_NOTICES')
 			findings.push({
 				path,
 				line: i + 1,
-				message: `${slug} is not in package-lock.json`,
+				message: `${slug} is not a runtime dependency in package-lock.json`,
 			});
 		} else if (!versions.includes(version)) {
 			findings.push({
