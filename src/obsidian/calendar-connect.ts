@@ -117,13 +117,14 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 		}
 		syncEngine.resetHalt();
 		const rollback = async (): Promise<void> => {
-			let preCleanupForceDefaultHour = false;
-			if (createdCalendarUrl && !syncEngine.isAborted(startEpoch)) {
-				const preCleanupPending = await syncEngine.pauseAndDrain();
-				preCleanupForceDefaultHour = preCleanupPending.forceDefaultHour;
+			let preCleanupPending = { fullReconcile: false, forceDefaultHour: false };
+			let restoredBeforeCleanup = false;
+			if (wasEnabled && createdCalendarUrl && !syncEngine.isAborted(startEpoch)) {
+				preCleanupPending = await syncEngine.pauseAndDrain();
 				if (!syncEngine.isAborted(startEpoch) && isCalendarEnabled(app)) {
 					saveCalendarRecord(app, previousRecord);
 					if (switchingGoogleCalendar) setCalendarTimeZone(app, previousTimeZone);
+					restoredBeforeCleanup = true;
 				}
 			}
 			await cleanupCreatedCalendar();
@@ -135,15 +136,17 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 				options.onRollback?.();
 				return;
 			}
-			saveCalendarRecord(app, stillEnabled ? previousRecord : null);
-			if (switchingGoogleCalendar) setCalendarTimeZone(app, stillEnabled ? previousTimeZone : null);
+			if (!restoredBeforeCleanup || !stillEnabled) {
+				saveCalendarRecord(app, stillEnabled ? previousRecord : null);
+				if (switchingGoogleCalendar) setCalendarTimeZone(app, stillEnabled ? previousTimeZone : null);
+			}
 			options.onRollback?.();
 			syncEngine.resetHalt();
 			if (stillEnabled) {
 				const aborted = syncEngine.isAborted(startEpoch);
 				syncEngine.restorePending({
-					fullReconcile: savedPending.fullReconcile || (aborted && rollbackPending.fullReconcile),
-					forceDefaultHour: savedPending.forceDefaultHour || preCleanupForceDefaultHour || rollbackPending.forceDefaultHour,
+					fullReconcile: savedPending.fullReconcile || (aborted && (preCleanupPending.fullReconcile || rollbackPending.fullReconcile)),
+					forceDefaultHour: savedPending.forceDefaultHour || preCleanupPending.forceDefaultHour || rollbackPending.forceDefaultHour,
 				});
 				void syncEngine.syncAll();
 			}

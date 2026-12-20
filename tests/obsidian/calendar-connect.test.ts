@@ -116,12 +116,16 @@ describe('connectCalendarProvider created-calendar cleanup (#743)', () => {
 			order.push('deleteCalendar');
 			recordDuringDelete = loadCalendarRecord(app);
 			tzDuringDelete = getCalendarTimeZone(app);
+			saveCalendarRecord(app, { 'Lists/Home.md': {}, 'Lists/Concurrent.md': {} });
 		});
 		const { provider } = makeProvider({ deleteCalendar: deleteSpy });
 		const restorePending = vi.fn();
 		let drainCalls = 0;
 		const engine = makeEngine({
-			pauseAndDrain: vi.fn(async () => ({ fullReconcile: false, forceDefaultHour: ++drainCalls === 2 })),
+			pauseAndDrain: vi.fn(async () => {
+				order.push('pauseAndDrain');
+				return { fullReconcile: false, forceDefaultHour: ++drainCalls === 2 };
+			}),
 			restorePending,
 			applyFirstSignIn: vi.fn(async () => {
 				saveCalendarRecord(app, { 'Lists/Candidate.md': {} });
@@ -136,11 +140,31 @@ describe('connectCalendarProvider created-calendar cleanup (#743)', () => {
 		})).toBe(false);
 		expect(deleteSpy).toHaveBeenCalledTimes(1);
 		expect(deleteSpy).toHaveBeenCalledWith(CREATED_CAL.url);
-		expect(order).toEqual(['deleteCalendar', 'onRollback']);
+		expect(order).toEqual(['pauseAndDrain', 'pauseAndDrain', 'deleteCalendar', 'pauseAndDrain', 'onRollback']);
 		expect(recordDuringDelete).toEqual({ 'Lists/Home.md': {} });
 		expect(tzDuringDelete).toBe('America/New_York');
+		expect(loadCalendarRecord(app)).toEqual({ 'Lists/Home.md': {}, 'Lists/Concurrent.md': {} });
 		expect(restorePending).toHaveBeenCalledWith({ fullReconcile: false, forceDefaultHour: true });
 		expect(notices).toEqual([mode === 'throws' ? 'PUT failed' : "Couldn't finish syncing calendar reminders."]);
+	});
+
+	test('preserves preCleanupPending.fullReconcile if aborted during deleteCalendar while sync stays enabled', async () => {
+		const app = makeApp();
+		setCalendarEnabled(app, true);
+		setChosenCalendar(app, { url: EXISTING_CAL.url, id: EXISTING_CAL.id, name: EXISTING_CAL.displayName });
+		let aborted = false;
+		let drainCalls = 0;
+		const restorePending = vi.fn();
+		const { provider } = makeProvider({ deleteCalendar: vi.fn(async () => { aborted = true; }) });
+		const engine = makeEngine({
+			isAborted: vi.fn(() => aborted),
+			pauseAndDrain: vi.fn(async () => ({ fullReconcile: ++drainCalls === 2, forceDefaultHour: false })),
+			restorePending,
+			applyFirstSignIn: vi.fn(async () => false),
+		});
+
+		expect(await connectCalendarProvider({ app, syncEngine: engine, provider, providerPreset: 'icloud', notify: () => {} })).toBe(false);
+		expect(restorePending).toHaveBeenCalledWith({ fullReconcile: true, forceDefaultHour: false });
 	});
 
 	test('deletes newly created Google calendar before rollbackGoogleTokens clears or swaps credentials', async () => {
