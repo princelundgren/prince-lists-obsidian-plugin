@@ -55,9 +55,11 @@ used.
   a click puts the caret where it lands, so step one's `caretPositionFromPoint` rule goes. Empty
   notes show the gray "Notes", and a card's stay two lines tall (step one, "A card's notes are at
   least two lines tall").
-- **Each open card has one,** the list note one, and a text one while a click has it open; the
-  Schedule view and a list inside another note have no cards and no editor. Closing the card, the
-  text's editor or the view destroys it.
+- **Each open card has one,** the list note one, and a text one while a click has it open. Top-level
+  embedded lists open cards and text editors too
+  ([embedded list cards](2026-12-06-embedded-list-cards-design.md)); only the Schedule view and a
+  compact nested list inside another list's notes have no cards and no editor. Closing the card, the
+  text's editor, the view or the block destroys it.
 - **Listeners:** clicks on drawn checkboxes, links and blocks go through one
   `EditorView.domEventHandlers` per editor, as AGENTS.md's one delegated listener per container
   asks.
@@ -92,11 +94,12 @@ Compared with Obsidian's own editor side by side on desktop:
   - A click on a drawn block puts the caret at the start of its first line **(call)**; with Shift or
     another modifier held, it selects as anywhere in the editor. A link in it opens, and a button
     the renderer draws, such as a code block's copy button, works as in a note.
-  - A press of the main button with no modifier on a list block's item is the block's instead, as in
-    a note (step two, "A list inside another note"): its box and the zone beside it tick, a click
-    elsewhere on it opens its title field and the row drags. With Shift or another modifier held, it
-    selects as anywhere in the editor. The press focuses the drawn block, not the editor **(call)**:
-    the editor's focus would show the block's Markdown whenever the caret sits at its start or end.
+  - A press of the main button with no modifier on a list block's item is the block's instead, in
+    its compact nested form ([embedded list cards](2026-12-06-embedded-list-cards-design.md); step
+    two, "A list inside another note"): its box and the zone beside it tick, a click elsewhere on it
+    opens its title field and the row drags. With Shift or another modifier held, it selects as
+    anywhere in the editor. The press focuses the drawn block, not the editor **(call)**: the
+    editor's focus would show the block's Markdown whenever the caret sits at its start or end.
   - Up and Down onto a drawn block stop at its start or end, as Live Preview's arrow keys enter a
     block **(call)**: CodeMirror's own vertical motion passes a block widget by.
   - A widget is drawn again only when its own Markdown changes, so typing elsewhere doesn't redraw
