@@ -266,6 +266,9 @@ export class CalendarSyncEngine {
 			}
 			return false;
 		}
+		if (isActiveCalendar) {
+			this.clearHaltForRetry();
+		}
 		if (mode === 'keep') {
 			const record = buildInitialRecord(data.desiredByFile, new Set(), data.serverIds);
 			const needsFullReconcile = this.applyPendingInFlight(record, calendar.url, data);
@@ -764,9 +767,9 @@ export class CalendarSyncEngine {
 		if (this.halted !== null) {
 			this.halted = null;
 			this.retryAttempt = 0;
+			this.outageNotified = false;
+			this.storageFailureNotified = false;
 		}
-		this.outageNotified = false;
-		this.storageFailureNotified = false;
 	}
 
 	private requestFullReconcile(): void {

@@ -50,6 +50,7 @@ async function createHarness() {
 	const storage = new Map<string, unknown>();
 	const events = new Map<string, DesiredEvent>();
 	const calls: string[] = [];
+	const notices: string[] = [];
 
 	const provider: CalendarProvider = {
 		discover: vi.fn(async () => {}),
@@ -93,10 +94,10 @@ async function createHarness() {
 	setChosenCalendar(app, { url: 'https://cal.example.com/princelists-1/', id: 'princelists-1', name: 'PL' });
 	saveCalendarRecord(app, {});
 	const engine = new CalendarSyncEngine({
-		app, getDefaultHour: () => '09:00', createProvider: () => provider, notify: () => {},
+		app, getDefaultHour: () => '09:00', createProvider: () => provider, notify: (msg) => notices.push(msg),
 		hash: sha256, now: () => new Date(2026, 11, 4, 10, 0),
 	});
-	return { app, files, events, calls, provider, engine };
+	return { app, files, events, calls, notices, provider, engine };
 }
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -441,25 +442,66 @@ describe('CalendarSyncEngine reconciliation and lifecycle with late replies', ()
 		h.engine.dispose();
 	});
 
-	test('rejecting CalendarRequestError.settled still releases InFlightTracker and runs late-reply handler', async () => {
+	test('applyFirstSignIn while halted clears halt before ops so a transient failure schedules retries', async () => {
 		const h = await createHarness();
-		h.files.set('Lists/Home.md', listText('- [ ] Item ⏳ 2026-12-05'));
-		const lateReject = deferred<void>();
+		h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
 		const origCreate = h.provider.createEvent.bind(h.provider);
-		let failOnce = true;
+		let step = 0;
 		h.provider.createEvent = async (url: string, ev: DesiredEvent) => {
-			if (failOnce) {
-				failOnce = false;
-				throw new CalendarRequestError('transient', 'Timed out.', undefined, undefined, lateReject.promise);
-			}
+			step++;
+			if (step === 1) throw new CalendarRequestError('unauthorized', '401');
+			if (step === 2) throw new CalendarRequestError('transient', '500');
 			return origCreate(url, ev);
 		};
 
 		await h.engine.syncFile('Lists/Home.md');
-		lateReject.reject(new Error('late failure'));
-		await vi.advanceTimersByTimeAsync(0);
+		expect(vi.getTimerCount()).toBe(0);
+
+		expect(await h.engine.applyFirstSignIn('send')).toBe(false);
+		expect(vi.getTimerCount()).toBe(1);
 
 		await vi.advanceTimersByTimeAsync(60_000);
+		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0]?.inDoubt).toBeUndefined();
+		expect(vi.getTimerCount()).toBe(0);
+		h.engine.dispose();
+	});
+
+	test('applyFirstSignIn while not halted keeps outageNotified while timed-out event stays inDoubt', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+		const lateCreate = deferred<void>();
+		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
+
+		await h.engine.syncFile('Lists/Home.md');
+		expect(h.notices).toHaveLength(1);
+
+		await h.engine.applyFirstSignIn('keep');
+		expect(vi.getTimerCount()).toBe(1);
+
+		h.provider.updateEvent = async () => { throw new CalendarRequestError('transient', '500'); };
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(h.notices).toHaveLength(1);
+		h.engine.dispose();
+	});
+
+	test('rejecting CalendarRequestError.settled still releases InFlightTracker and runs late-reply handler', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Item ⏳ 2026-12-05'));
+		const lateReject = deferred<void>();
+		h.provider.createEvent = async () => {
+			throw new CalendarRequestError('transient', 'Timed out.', undefined, undefined, lateReject.promise);
+		};
+
+		await h.engine.syncFile('Lists/Home.md');
+		await h.engine.pauseAndDrain();
+		saveCalendarRecord(h.app, {});
+
+		lateReject.reject(new Error('late failure'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})).toMatchObject([{ summary: 'Item', inDoubt: true }]);
+		expect(vi.getTimerCount()).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(300_000);
 		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0]?.inDoubt).toBeUndefined();
 		expect(vi.getTimerCount()).toBe(0);
 		h.engine.dispose();
