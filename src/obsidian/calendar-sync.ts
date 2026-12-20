@@ -485,8 +485,11 @@ export class CalendarSyncEngine {
 		}
 	}
 
-	private async runFullCheck(forceDefaultHour: boolean): Promise<boolean> {
-		const resolved = this.resolveCalendarAndProviderOrHalt();
+	private async runFullCheck(
+		forceDefaultHour: boolean,
+		resolvedOverride?: { calendar: ChosenCalendar; provider: CalendarProvider },
+	): Promise<boolean> {
+		const resolved = resolvedOverride ?? this.resolveCalendarAndProviderOrHalt();
 		if (!resolved) return false;
 		const { calendar, provider } = resolved;
 
@@ -515,17 +518,22 @@ export class CalendarSyncEngine {
 			if (cache === null || !isMarkerValue(cache.frontmatter)) continue;
 			paths.add(file.path);
 		}
-		return this.runFilesCheck([...paths], forceDefaultHour, true);
+		return this.runFilesCheck([...paths], forceDefaultHour, true, resolved);
 	}
 
-	private async runFilesCheck(paths: string[], forceDefaultHour: boolean, isFullCheck: boolean): Promise<boolean> {
-		const resolved = this.resolveCalendarAndProviderOrHalt();
+	private async runFilesCheck(
+		paths: string[],
+		forceDefaultHour: boolean,
+		isFullCheck: boolean,
+		resolvedOverride?: { calendar: ChosenCalendar; provider: CalendarProvider },
+	): Promise<boolean> {
+		const resolved = resolvedOverride ?? this.resolveCalendarAndProviderOrHalt();
 		if (!resolved) return false;
 		const { calendar, provider } = resolved;
 
 		const record = loadCalendarRecord(this.app);
 		if (record === null) {
-			return this.runFullCheck(forceDefaultHour);
+			return this.runFullCheck(forceDefaultHour, resolved);
 		}
 		const today = dayOf(this.now());
 		const defaultHour = this.getDefaultHour();

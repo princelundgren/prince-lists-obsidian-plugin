@@ -2106,15 +2106,23 @@ describe('CalendarSyncEngine', () => {
 			expect(hNoCal.notices).toEqual([]);
 		});
 
-		test('inspectFirstSignIn throws unauthorized when credentials are missing and returns aborted after dispose', async () => {
+		test('inspectFirstSignIn throws unauthorized when credentials or chosen calendar are missing and returns aborted after dispose', async () => {
 			const createProvider = vi.fn(() => null);
 			const h = await createHarness({ createProvider });
 			await expect(h.engine.inspectFirstSignIn()).rejects.toMatchObject({
 				name: 'CalendarRequestError',
 				kind: 'unauthorized',
 			});
+			expect(createProvider).toHaveBeenCalledTimes(1);
 
 			createProvider.mockClear();
+			setChosenCalendar(h.app, null);
+			await expect(h.engine.inspectFirstSignIn()).rejects.toMatchObject({
+				name: 'CalendarRequestError',
+				kind: 'unauthorized',
+			});
+			expect(createProvider).not.toHaveBeenCalled();
+
 			h.engine.dispose();
 			const aborted = await h.engine.inspectFirstSignIn();
 			expect(aborted.aborted).toBe(true);
@@ -2149,6 +2157,21 @@ describe('CalendarSyncEngine', () => {
 			expect(await h.engine.applyFirstSignIn('send')).toBe(false);
 			expect(h.notices).toEqual([]);
 			expect(createProvider).not.toHaveBeenCalled();
+		});
+
+		test('resolves provider once when runFullCheck and runFilesCheck delegate to each other', async () => {
+			let h!: Harness;
+			const createProvider = vi.fn(() => h.provider);
+			h = await createHarness({ createProvider });
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+
+			await h.engine.syncAll();
+			expect(createProvider).toHaveBeenCalledTimes(1);
+
+			createProvider.mockClear();
+			saveCalendarRecord(h.app, null);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(createProvider).toHaveBeenCalledTimes(1);
 		});
 	});
 });
