@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DesiredEvent } from '../../src/core/calendar-items';
 import { CalendarRequestError, type CalendarProvider } from '../../src/obsidian/calendar-provider';
 import { loadCalendarRecord, saveCalendarRecord } from '../../src/obsidian/calendar-store';
-import { InFlightTracker } from '../../src/obsidian/calendar-sync-ops';
 import { createLateReplyHarness as createHarness, deferred, listText, timeoutError } from './calendar-sync-late-helpers';
 
 vi.mock('obsidian', () => ({
@@ -30,7 +29,7 @@ vi.mock('obsidian', () => ({
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
-describe('CalendarSyncEngine reconciliation and lifecycle with late replies', () => {
+describe('CalendarSyncEngine reconciliation with late replies', () => {
 	test('failed sendAllAgain stops retry timers once its retry succeeds', async () => {
 		const h = await createHarness();
 		h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
@@ -149,40 +148,6 @@ describe('CalendarSyncEngine reconciliation and lifecycle with late replies', ()
 		h.engine.dispose();
 	});
 
-	test('late reply arriving during a failed turnOff(true) is replayed once turnOff fails', async () => {
-		const h = await createHarness();
-		h.files.set('Lists/Home.md', listText('- [ ] Item ⏳ 2026-12-05'));
-		const lateCreate = deferred<void>();
-		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
-		await h.engine.syncFile('Lists/Home.md');
-		const id = Object.keys(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0] as string;
-		await h.engine.pauseAndDrain();
-		saveCalendarRecord(h.app, {});
-		h.files.set('Lists/Home.md', listText('- [x] Item ⏳ 2026-12-05'));
-		h.events.set(id, { id, summary: 'Item', day: '2026-12-05', time: '09:00', atDefaultHour: true, description: '', pastDays: -1 });
-
-		const deleteCalGate = deferred<void>();
-		h.provider.deleteCalendar = async () => {
-			await deleteCalGate.promise;
-			throw new CalendarRequestError('transient', '500');
-		};
-		const off = h.engine.turnOff(true);
-		await vi.advanceTimersByTimeAsync(0);
-
-		lateCreate.resolve();
-		await vi.advanceTimersByTimeAsync(0);
-		deleteCalGate.resolve();
-		expect(await off).toBe(false);
-		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBe(true);
-		expect(vi.getTimerCount()).toBe(1);
-
-		await vi.advanceTimersByTimeAsync(300_000);
-		expect(h.events.has(id)).toBe(false);
-		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']).toEqual({});
-		expect(vi.getTimerCount()).toBe(0);
-		h.engine.dispose();
-	});
-
 	test('sendAllAgain deletes restored in-doubt ticked event cleanly via fileMap when late create already settled', async () => {
 		const h = await createHarness();
 		h.files.set('Lists/Home.md', listText('- [ ] Ghost ⏳ 2026-12-05'));
@@ -230,42 +195,6 @@ describe('CalendarSyncEngine reconciliation and lifecycle with late replies', ()
 		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBe(true);
 		expect(vi.getTimerCount()).toBe(1);
 		h.engine.dispose();
-	});
-
-	test('failed turnOff(true) re-arms retry timer when retry was pending before turnOff', async () => {
-		const h = await createHarness();
-		h.files.set('Lists/Home.md', listText('- [ ] Item ⏳ 2026-12-05'));
-		const lateCreate = deferred<void>();
-		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
-		await h.engine.syncFile('Lists/Home.md');
-		lateCreate.resolve();
-		await vi.advanceTimersByTimeAsync(0);
-		expect(vi.getTimerCount()).toBe(1);
-
-		h.provider.deleteCalendar = async () => { throw new CalendarRequestError('transient', '500'); };
-		expect(await h.engine.turnOff(true)).toBe(false);
-		expect(vi.getTimerCount()).toBe(1);
-
-		await vi.advanceTimersByTimeAsync(300_000);
-		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0]?.inDoubt).toBeUndefined();
-		expect(vi.getTimerCount()).toBe(0);
-		h.engine.dispose();
-	});
-
-	test('InFlightTracker isolates same event ID across different calendar URLs', () => {
-		const tracker = new InFlightTracker();
-		const id = `pl1-${'a'.repeat(64)}`;
-		const urlA = 'https://old.example.com/princelists-1/';
-		const urlB = 'https://new.example.com/princelists-1/';
-
-		tracker.begin(id, urlA);
-		tracker.markTimedOut(urlA, { path: 'Lists/Home.md', id, snapshot: null });
-		expect(tracker.isInFlight(id, urlA)).toBe(true);
-		expect(tracker.isInFlight(id, urlB)).toBe(false);
-
-		const epochB = tracker.begin(id, urlB);
-		tracker.finishLate(id, urlA);
-		expect(tracker.finish(id, epochB, urlB)).toBe(true);
 	});
 
 	test('applyFirstSignIn while halted clears halt and schedules retries when timed-out event stays inDoubt', async () => {
@@ -328,47 +257,6 @@ describe('CalendarSyncEngine reconciliation and lifecycle with late replies', ()
 		h.engine.dispose();
 	});
 
-	test('failed turnOff(true) while an active retry is running re-arms retries', async () => {
-		const h = await createHarness();
-		h.files.set('Lists/Home.md', listText('- [ ] Item ⏳ 2026-12-05'));
-		const lateCreate = deferred<void>();
-		const retryEntered = deferred<void>();
-		const retryGate = deferred<void>();
-		const origUpdate = h.provider.updateEvent.bind(h.provider);
-		let gatedOnce = false;
-		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
-		h.provider.updateEvent = async (url: string, ev: DesiredEvent, options?: { forceDefaultHour?: boolean }) => {
-			if (!gatedOnce) {
-				gatedOnce = true;
-				retryEntered.resolve();
-				await retryGate.promise;
-			}
-			return origUpdate(url, ev, options);
-		};
-
-		await h.engine.syncFile('Lists/Home.md');
-		lateCreate.resolve();
-		await vi.advanceTimersByTimeAsync(0);
-
-		// Advance to fire the retry timer so retryTimer is null while the retry syncAll() is awaiting retryGate.
-		const retryPromise = vi.advanceTimersByTimeAsync(60_000);
-		await retryEntered.promise;
-		expect(vi.getTimerCount()).toBe(0);
-
-		h.provider.deleteCalendar = async () => { throw new CalendarRequestError('transient', '500'); };
-		const off = h.engine.turnOff(true);
-		await vi.advanceTimersByTimeAsync(0);
-		retryGate.resolve();
-		await retryPromise;
-		expect(await off).toBe(false);
-		expect(vi.getTimerCount()).toBe(1);
-
-		await vi.advanceTimersByTimeAsync(300_000);
-		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0]?.inDoubt).toBeUndefined();
-		expect(vi.getTimerCount()).toBe(0);
-		h.engine.dispose();
-	});
-
 	test('applyFirstSignIn while halted clears halt before ops so a transient failure schedules retries', async () => {
 		const h = await createHarness();
 		h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
@@ -408,29 +296,6 @@ describe('CalendarSyncEngine reconciliation and lifecycle with late replies', ()
 		h.provider.updateEvent = async () => { throw new CalendarRequestError('transient', '500'); };
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(h.notices).toHaveLength(1);
-		h.engine.dispose();
-	});
-
-	test('rejecting CalendarRequestError.settled still releases InFlightTracker and runs late-reply handler', async () => {
-		const h = await createHarness();
-		h.files.set('Lists/Home.md', listText('- [ ] Item ⏳ 2026-12-05'));
-		const lateReject = deferred<void>();
-		h.provider.createEvent = async () => {
-			throw new CalendarRequestError('transient', 'Timed out.', undefined, undefined, lateReject.promise);
-		};
-
-		await h.engine.syncFile('Lists/Home.md');
-		await h.engine.pauseAndDrain();
-		saveCalendarRecord(h.app, {});
-
-		lateReject.reject(new Error('late failure'));
-		await vi.advanceTimersByTimeAsync(0);
-		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})).toMatchObject([{ summary: 'Item', inDoubt: true }]);
-		expect(vi.getTimerCount()).toBe(1);
-
-		await vi.advanceTimersByTimeAsync(300_000);
-		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0]?.inDoubt).toBeUndefined();
-		expect(vi.getTimerCount()).toBe(0);
 		h.engine.dispose();
 	});
 });
