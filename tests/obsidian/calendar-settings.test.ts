@@ -122,7 +122,12 @@ function makeEngine(turnOffResult = true): CalendarSyncEngine {
 		turnOff: vi.fn(async () => turnOffResult),
 		sendAllAgain: vi.fn(async () => {}),
 		resetHalt: vi.fn(),
-		pauseAndDrain: vi.fn(async () => {}),
+		pauseAndDrain: vi.fn(async () => ({ fullReconcile: false, forceDefaultHour: false })),
+		restorePending: vi.fn(),
+		waitForTurnOff: vi.fn(async () => {}),
+		getStopEpoch: vi.fn(() => 0),
+		isDisposed: vi.fn(() => false),
+		isAborted: vi.fn(() => false),
 		inspectFirstSignIn: vi.fn(async () => ({ ops: [], desiredByFile: new Map() })),
 		applyFirstSignIn: vi.fn(async () => true),
 	} as unknown as CalendarSyncEngine;
@@ -1150,11 +1155,11 @@ describe('calendar settings presets and storage routing', () => {
 		const order: string[] = [];
 		let releaseDrain!: () => void;
 		const engine = makeEngine();
-		engine.pauseAndDrain = vi.fn(() => new Promise<void>((resolve) => {
+		engine.pauseAndDrain = vi.fn(() => new Promise<{ fullReconcile: boolean; forceDefaultHour: boolean }>((resolve) => {
 			order.push('pauseAndDrain:start');
 			releaseDrain = () => {
 				order.push('pauseAndDrain:done');
-				resolve();
+				resolve({ fullReconcile: false, forceDefaultHour: false });
 			};
 		}));
 		engine.resetHalt = vi.fn(() => { order.push('resetHalt'); });

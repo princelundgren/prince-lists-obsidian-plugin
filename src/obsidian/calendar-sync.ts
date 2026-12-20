@@ -24,10 +24,16 @@ import {
 
 const RETRY_DELAYS_MS = [60_000, 300_000, 900_000] as const;
 
+export interface PendingSyncFlags {
+	fullReconcile: boolean;
+	forceDefaultHour: boolean;
+}
+
 export interface FirstSignInInspection {
 	ops: SyncOp[];
 	desiredByFile: Map<string, DesiredEvent[]>;
 	serverIds?: Set<string>;
+	aborted?: boolean;
 }
 
 export interface CalendarSyncDeps {
@@ -54,11 +60,13 @@ export class CalendarSyncEngine {
 
 	private running = false;
 	private turningOff = false;
+	private stopEpoch = 0;
 	private pendingAll = false;
 	private pendingForceDefaultHour = false;
 	private pendingFullReconcile = false;
 	private readonly pendingFiles = new Set<string>();
 	private activeRun: Promise<void> | null = null;
+	private activeTurnOff: Promise<boolean> | null = null;
 	private retryTimer: number | null = null;
 	private retryAttempt = 0;
 	private outageNotified = false;
@@ -86,8 +94,30 @@ export class CalendarSyncEngine {
 	}
 
 	/** Clears queued work and waits for any in-flight sync run to finish. */
-	async pauseAndDrain(): Promise<void> {
+	pauseAndDrain(): Promise<PendingSyncFlags> {
+		return this.drainAndCollectPending();
+	}
+
+	/** Restores preserved full-reconcile or default-hour flags after a failed turnOff or switch rollback. */
+	restorePending(saved: PendingSyncFlags): void {
+		if (this.disposed) return;
+		if (saved.fullReconcile) this.pendingFullReconcile = true;
+		if (saved.forceDefaultHour) this.pendingForceDefaultHour = true;
+	}
+
+	/** Waits for any in-flight `turnOff` call to settle. */
+	async waitForTurnOff(): Promise<void> {
+		while (this.activeTurnOff) {
+			await this.activeTurnOff.catch(() => undefined);
+		}
+	}
+
+	private async drainAndCollectPending(): Promise<PendingSyncFlags> {
+		let fullReconcile = false;
+		let forceDefaultHour = false;
 		const clearQueued = (): void => {
+			fullReconcile ||= this.pendingFullReconcile;
+			forceDefaultHour ||= this.pendingForceDefaultHour;
 			this.clearRetryTimer();
 			this.pendingFiles.clear();
 			this.pendingAll = false;
@@ -99,6 +129,7 @@ export class CalendarSyncEngine {
 			await this.activeRun.catch(() => undefined);
 			clearQueued();
 		}
+		return { fullReconcile, forceDefaultHour };
 	}
 
 	syncFile(path: string): Promise<void> {
@@ -151,16 +182,31 @@ export class CalendarSyncEngine {
 		calendarOverride?: ChosenCalendar,
 		options?: { forceDefaultHour?: boolean },
 	): Promise<FirstSignInInspection> {
+		const startEpoch = this.stopEpoch;
+		const abortedInspection = (): FirstSignInInspection => ({
+			ops: [],
+			desiredByFile: new Map(),
+			serverIds: new Set(),
+			aborted: true,
+		});
+		if (this.isAborted(startEpoch)) return abortedInspection();
 		const calendar = calendarOverride ?? getChosenCalendar(this.app);
 		const provider = providerOverride ?? this.createProvider();
 		if (!calendar || !provider) throw new CalendarRequestError('transient', 'Calendar sign-in is incomplete.');
-		const desiredByFile = await this.extractAllVaultLists(calendar.id);
-		const serverEvents = await provider.listEvents(calendar.url);
-		return {
-			ops: diffServerEvents([...desiredByFile.values()].flat(), serverEvents, options),
-			desiredByFile,
-			serverIds: new Set(serverEvents.map((ev) => ev.id)),
-		};
+		try {
+			const desiredByFile = await this.extractAllVaultLists(calendar.id, startEpoch);
+			if (this.isAborted(startEpoch)) return abortedInspection();
+			const serverEvents = await provider.listEvents(calendar.url);
+			if (this.isAborted(startEpoch)) return abortedInspection();
+			return {
+				ops: diffServerEvents([...desiredByFile.values()].flat(), serverEvents, options),
+				desiredByFile,
+				serverIds: new Set(serverEvents.map((ev) => ev.id)),
+			};
+		} catch (err) {
+			if (this.isAborted(startEpoch)) return abortedInspection();
+			throw err;
+		}
 	}
 
 	applyFirstSignIn(
@@ -169,9 +215,9 @@ export class CalendarSyncEngine {
 		providerOverride?: CalendarProvider,
 		calendarOverride?: ChosenCalendar,
 	): Promise<boolean> {
-		if (this.disposed || this.turningOff) return Promise.resolve(false);
+		if (this.isAborted()) return Promise.resolve(false);
 		return this.withExclusiveRun(() => {
-			if (this.disposed || this.turningOff) return Promise.resolve(false);
+			if (this.isAborted()) return Promise.resolve(false);
 			return this.applyFirstSignInInternal(mode, inspection, providerOverride, calendarOverride);
 		});
 	}
@@ -183,12 +229,19 @@ export class CalendarSyncEngine {
 		calendarOverride?: ChosenCalendar,
 		forceDefaultHour = false,
 	): Promise<boolean> {
+		if (this.isAborted()) return false;
 		const calendar = calendarOverride ?? getChosenCalendar(this.app);
 		const provider = providerOverride ?? this.createProvider();
 		if (!calendar || !provider) return false;
 
+		const isActiveCalendar = !calendarOverride || calendarOverride.url === getChosenCalendar(this.app)?.url;
 		const data = inspection ?? await this.inspectFirstSignIn(provider, calendar, { forceDefaultHour });
-		if (this.disposed || this.turningOff) return false;
+		if (this.isAborted() || data.aborted) {
+			if (mode === 'send' && isActiveCalendar && this.halted === null) {
+				this.pendingFullReconcile = true;
+			}
+			return false;
+		}
 		if (mode === 'keep') {
 			if (!saveCalendarRecord(this.app, buildInitialRecord(data.desiredByFile, new Set(), data.serverIds))) {
 				return this.failWriteAhead();
@@ -217,12 +270,19 @@ export class CalendarSyncEngine {
 			fileMap,
 			forceDefaultHour,
 			inFlight: this.inFlight,
+			isAborted: () => this.isAborted(),
 			onRefused: (summary) => this.notify(`Calendar server refused reminder "${summary}".`),
 			onDeleteRefused: (summary) => this.notifyDeleteRefused(summary),
 			onError: (err) => this.handleError(err),
 			onWriteAheadFailure: () => { this.failWriteAhead(); },
 			onInDoubt: () => this.scheduleRetry(),
 		});
+		if (this.isAborted()) {
+			if (isActiveCalendar && this.halted === null) {
+				this.pendingFullReconcile = true;
+			}
+			return false;
+		}
 		if (!failed) {
 			if (!saveCalendarRecord(this.app, record)) return this.failWriteAhead();
 			this.pendingFullReconcile = false;
@@ -237,9 +297,9 @@ export class CalendarSyncEngine {
 	}
 
 	async sendAllAgain(): Promise<void> {
-		if (this.disposed || this.turningOff || !isCalendarEnabled(this.app)) return;
+		if (this.isAborted() || !isCalendarEnabled(this.app)) return;
 		await this.withExclusiveRun(async () => {
-			if (this.disposed || this.turningOff || !isCalendarEnabled(this.app)) return;
+			if (this.isAborted() || !isCalendarEnabled(this.app)) return;
 			this.resetHalt();
 			const forceDefaultHour = this.pendingForceDefaultHour;
 			this.pendingForceDefaultHour = false;
@@ -248,6 +308,10 @@ export class CalendarSyncEngine {
 				if (!ok && forceDefaultHour) this.pendingForceDefaultHour = true;
 			} catch (err) {
 				if (forceDefaultHour) this.pendingForceDefaultHour = true;
+				if (this.isAborted()) {
+					if (this.halted === null) this.pendingFullReconcile = true;
+					return;
+				}
 				this.handleError(err);
 				if (this.halted === null) {
 					this.pendingFullReconcile = true;
@@ -256,26 +320,45 @@ export class CalendarSyncEngine {
 		});
 	}
 
-	async turnOff(deleteCalendar: boolean): Promise<boolean> {
+	turnOff(deleteCalendar: boolean): Promise<boolean> {
+		if (this.disposed) return Promise.resolve(false);
+		if (this.activeTurnOff) return this.activeTurnOff;
+		const run = this.runTurnOff(deleteCalendar);
+		const tracked = run.finally(() => {
+			if (this.activeTurnOff === tracked) this.activeTurnOff = null;
+		});
+		this.activeTurnOff = tracked;
+		return tracked;
+	}
+
+	private async runTurnOff(deleteCalendar: boolean): Promise<boolean> {
+		this.stopEpoch++;
 		this.turningOff = true;
 		try {
-			await this.pauseAndDrain();
+			const saved = await this.drainAndCollectPending();
+			if (this.disposed) return false;
 			const calendar = getChosenCalendar(this.app);
 			const activeProvider = getCalendarProvider(this.app);
 			if (deleteCalendar && calendar) {
 				const provider = this.createProvider();
 				if (!provider) {
+					this.restorePending(saved);
 					this.notify("Couldn't delete the calendar because sign-in details are missing.");
 					return false;
 				}
 				try {
 					await provider.deleteCalendar(calendar.url);
 				} catch {
-					this.notify("Couldn't delete the calendar. Calendar sync stays on so you can try again.");
+					this.restorePending(saved);
+					if (!this.disposed) {
+						this.notify("Couldn't delete the calendar. Calendar sync stays on so you can try again.");
+					}
 					return false;
 				}
+				if (this.disposed) return false;
 			}
 			await this.onTurnOff?.({ deleteCalendar, provider: activeProvider });
+			if (this.disposed) return false;
 			clearCalendarStorage(this.app);
 			this.resetHalt();
 			return true;
@@ -286,13 +369,25 @@ export class CalendarSyncEngine {
 
 	dispose(): void {
 		this.disposed = true;
+		this.stopEpoch++;
 		this.clearRetryTimer();
+	}
+
+	getStopEpoch(): number {
+		return this.stopEpoch;
+	}
+
+	isDisposed(): boolean {
+		return this.disposed;
+	}
+
+	isAborted(sinceEpoch?: number): boolean {
+		return this.disposed || this.turningOff || (sinceEpoch !== undefined && this.stopEpoch !== sinceEpoch);
 	}
 
 	private canSync(): boolean {
 		return (
-			!this.disposed
-			&& !this.turningOff
+			!this.isAborted()
 			&& isCalendarEnabled(this.app)
 			&& this.halted === null
 			&& getChosenCalendar(this.app) !== null
@@ -348,12 +443,14 @@ export class CalendarSyncEngine {
 				this.pendingFiles.clear();
 				try {
 					const ok = await this.applyFirstSignInInternal('send', undefined, undefined, undefined, forceDefaultHour);
-					if (!ok) {
-						if (forceDefaultHour) this.pendingForceDefaultHour = true;
-						break;
-					}
+					if (!ok && forceDefaultHour) this.pendingForceDefaultHour = true;
+					if (this.isAborted() || !ok) break;
 				} catch (err) {
 					if (forceDefaultHour) this.pendingForceDefaultHour = true;
+					if (this.isAborted()) {
+						if (this.halted === null) this.pendingFullReconcile = true;
+						break;
+					}
 					this.handleError(err);
 					break;
 				}
@@ -366,10 +463,8 @@ export class CalendarSyncEngine {
 			const files = runAll ? null : [...this.pendingFiles];
 			this.pendingFiles.clear();
 			const ok = runAll ? await this.runFullCheck(forceDefaultHour) : await this.runFilesCheck(files ?? [], false, false);
-			if (!ok) {
-				if (runAll && forceDefaultHour) this.pendingForceDefaultHour = true;
-				break;
-			}
+			if (!ok && runAll && forceDefaultHour) this.pendingForceDefaultHour = true;
+			if (this.isAborted() || !ok) break;
 		}
 	}
 
@@ -383,7 +478,7 @@ export class CalendarSyncEngine {
 			if (this.pendingFullReconcile && this.retryTimer !== null) return false;
 			try {
 				const inspection = await this.inspectFirstSignIn(provider, calendar, { forceDefaultHour });
-				if (!this.canSync()) return false;
+				if (!this.canSync() || inspection.aborted) return false;
 				if (inspection.ops.length === 0) {
 					return await this.applyFirstSignInInternal('keep', inspection, provider, calendar, forceDefaultHour);
 				}
@@ -391,6 +486,7 @@ export class CalendarSyncEngine {
 				if (choice === null || !this.canSync()) return false;
 				return await this.applyFirstSignInInternal(choice, inspection, provider, calendar, forceDefaultHour);
 			} catch (err) {
+				if (this.isAborted()) return false;
 				this.handleError(err);
 				return false;
 			}
@@ -432,9 +528,11 @@ export class CalendarSyncEngine {
 					hash: this.hash,
 				}));
 			} catch (err) {
+				if (this.isAborted()) return false;
 				this.handleError(err);
 				return false;
 			}
+			if (!this.canSync()) return false;
 			if (!isList && !(path in record)) continue;
 
 			const ops = diffFileEvents(desired, record[path], { forceDefaultHour });
@@ -460,19 +558,21 @@ export class CalendarSyncEngine {
 				fileMap,
 				forceDefaultHour,
 				inFlight: this.inFlight,
+				isAborted: () => this.isAborted(),
 				onRefused: (summary) => this.notify(`Calendar server refused reminder "${summary}".`),
 				onDeleteRefused: (summary) => this.notifyDeleteRefused(summary),
 				onError: (err) => this.handleError(err),
 				onWriteAheadFailure: () => { this.failWriteAhead(); },
 				onInDoubt: () => this.scheduleRetry(),
 			});
-			if (failed) return false;
+			if (failed || !this.canSync()) return false;
 			didNetworkWork = true;
 			if (!isList && Object.keys(record[path] ?? {}).length === 0) {
 				delete record[path];
 				saveCalendarRecord(this.app, record);
 			}
 		}
+		if (!this.canSync()) return false;
 		if (!hasAnyInDoubt(record) && !this.pendingFullReconcile && (didNetworkWork || isFullCheck)) {
 			this.outageNotified = false;
 			this.storageFailureNotified = false;
@@ -491,6 +591,7 @@ export class CalendarSyncEngine {
 	}
 
 	private failWriteAhead(): false {
+		if (this.isAborted()) return false;
 		if (!this.storageFailureNotified) {
 			this.storageFailureNotified = true;
 			this.notify("Couldn't save calendar sync state to local storage.");
@@ -500,6 +601,7 @@ export class CalendarSyncEngine {
 	}
 
 	private handleError(err: unknown): void {
+		if (this.isAborted()) return;
 		if (err instanceof CalendarRequestError && err.kind === 'unauthorized') {
 			this.halted = 'unauthorized';
 			this.clearRetryTimer();
@@ -541,11 +643,12 @@ export class CalendarSyncEngine {
 		}
 	}
 
-	private async extractAllVaultLists(calendarId: string): Promise<Map<string, DesiredEvent[]>> {
+	private async extractAllVaultLists(calendarId: string, sinceEpoch?: number): Promise<Map<string, DesiredEvent[]>> {
 		const map = new Map<string, DesiredEvent[]>();
 		const today = dayOf(this.now());
 		const defaultHour = this.getDefaultHour();
 		for (const file of this.app.vault.getMarkdownFiles()) {
+			if (this.isAborted(sinceEpoch)) return map;
 			const cache = this.app.metadataCache.getFileCache(file);
 			if (cache !== null && !isMarkerValue(cache.frontmatter)) continue;
 			const { desired, isList } = await readListDesiredEvents({
