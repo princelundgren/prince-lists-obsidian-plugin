@@ -243,10 +243,10 @@ describe('CalDavProvider', () => {
 		expect(methods).toEqual(['PUT:*', 'GET:']);
 	});
 
-	test('updateEvent retries If-Match up to 3 times on 412 before throwing transient CalendarRequestError', async () => {
-		const ev = sampleEvent({ summary: 'Updated' });
+	const mockUpdateRetries = (putStatus: (attempt: number) => number): string[] => {
 		const oldIcs = buildEventIcs(sampleEvent({ summary: 'Old' }));
 		let getAttempts = 0;
+		let putAttempts = 0;
 		const requests: string[] = [];
 
 		mockRequestUrl.mockImplementation((req): MockResponse => {
@@ -256,12 +256,20 @@ describe('CalDavProvider', () => {
 				return { status: 200, headers: { etag: `"e${getAttempts}"` }, text: oldIcs };
 			}
 			if (req.method === 'PUT') {
+				putAttempts++;
 				requests.push(`PUT:${req.headers?.['If-Match'] ?? ''}`);
-				return { status: 412, headers: {}, text: '' };
+				return { status: putStatus(putAttempts), headers: {}, text: '' };
 			}
 			requests.push(req.method ?? 'UNKNOWN');
 			return { status: 400, headers: {}, text: '' };
 		});
+
+		return requests;
+	};
+
+	test('updateEvent retries If-Match up to 3 times on 412 before throwing transient CalendarRequestError', async () => {
+		const ev = sampleEvent({ summary: 'Updated' });
+		const requests = mockUpdateRetries(() => 412);
 
 		const provider = new CalDavProvider({
 			serverUrl: 'https://caldav.example.com/',
@@ -286,25 +294,7 @@ describe('CalDavProvider', () => {
 
 	test('updateEvent succeeds when the third If-Match PUT returns 204 after two 412 responses', async () => {
 		const ev = sampleEvent({ summary: 'Updated' });
-		const oldIcs = buildEventIcs(sampleEvent({ summary: 'Old' }));
-		let getAttempts = 0;
-		let putAttempts = 0;
-		const requests: string[] = [];
-
-		mockRequestUrl.mockImplementation((req): MockResponse => {
-			if (req.method === 'GET') {
-				getAttempts++;
-				requests.push('GET');
-				return { status: 200, headers: { etag: `"e${getAttempts}"` }, text: oldIcs };
-			}
-			if (req.method === 'PUT') {
-				putAttempts++;
-				requests.push(`PUT:${req.headers?.['If-Match'] ?? ''}`);
-				return { status: putAttempts < 3 ? 412 : 204, headers: {}, text: '' };
-			}
-			requests.push(req.method ?? 'UNKNOWN');
-			return { status: 400, headers: {}, text: '' };
-		});
+		const requests = mockUpdateRetries((attempt) => (attempt < 3 ? 412 : 204));
 
 		const provider = new CalDavProvider({
 			serverUrl: 'https://caldav.example.com/',
