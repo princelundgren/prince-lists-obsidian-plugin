@@ -162,6 +162,130 @@ test('flags a README paragraph or list item that runs on to a second line', () =
 	]);
 });
 
+test('flags wrapped README lines starting with inline HTML, hashtags or non-list numbers', () => {
+	const cases = [
+		'Press the shortcut\n<kbd>Cmd</kbd> to open',
+		'Read more in\n<a href="https://example.com">the guide</a>.',
+		'Highlight with\n<span>color</span>',
+		'Format with\n<code>code</code>',
+		'Visit\n<https://example.com> for details.',
+		'Lead text\n    <div>indented 4 spaces</div>',
+		'Lead text\n    | a | b |',
+		'Lead\n</pre> more',
+		'Lead\n<pre/> more',
+		'Lead\n<![cdata[foo]]>',
+		'Works with\n#tags in notes',
+		'Not a heading\n####### seven hashes',
+		'Indented\n    ## four spaces',
+		'Released in\n2026. Then more',
+		'Updated in\n2026) Then more',
+		'See step\n2. Not a list start',
+		'Trailing marker\n1. ',
+		'- Released in\n  2026. Then more',
+		'1. Released in\n   2026. Then more',
+		'- 1. Released in\n     2026. Then more',
+		'===\nwrapped line',
+		'> Quote\n--',
+	];
+	for (const sample of cases) {
+		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [`README.md:2: ${RUNS_ON}`], sample);
+	}
+	for (const sample of [
+		'Lead text\n    line 2\n    line 3',
+		'> Quote\n===\nwrapped',
+		'> foo\nbar\n===',
+		'- > Quote\n  --\n  wrapped',
+	]) {
+		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [
+			`README.md:2: ${RUNS_ON}`,
+			`README.md:3: ${RUNS_ON}`,
+		], sample);
+	}
+});
+
+test('flags wrapped README lines continuing after inline HTML or hashtags', () => {
+	const cases = [
+		'<kbd>Cmd</kbd> opens\nthe menu.',
+		'<a href="https://example.com">Docs</a> cover\nevery feature.',
+		'<span>Inline</span> text\ncontinues here.',
+		'<code>flag</code> enables\nthe option.',
+		'<https://example.com>\nhas more.',
+		'</pre> more\nnext line.',
+		'#tags in notes\ncount for their section.',
+		'####### Seven hashes\ncontinues here.',
+	];
+	for (const sample of cases) {
+		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [`README.md:2: ${RUNS_ON}`], sample);
+	}
+});
+
+test('allows CommonMark headings, block HTML and ordered lists without blank lines', () => {
+	const allowed = [
+		'Lead text\n## Heading\nText right under the heading.\n###### Level six\n##\nText after empty heading.',
+		'Lead text\n<div>\nText inside div.\n</div>',
+		'Lead text\n<details>\n<summary>Install</summary>\nText right under HTML.\n</details>',
+		'Lead text\n<p align="center">\n  <img src="a.webp" width="200">\n  <img src="b.webp" width="200">\n</p>',
+		'Lead text\n<p align="center">Centered</p>\nNext line.',
+		'Lead text\n<!-- comment -->\nNext line.',
+		'<!--\nline one\n\nline two\n-->\nNext line.',
+		'Lead text\n<pre>\nline one\nline two\n</pre>\nNext line.',
+		'Lead text\n<?xml version="1.0"?>\n<!DOCTYPE html>\n<![CDATA[data]]>\n<pre>code</pre>',
+		'<table>\n  <tr>\n    <td>One</td>\n    <td>Two</td>\n  </tr>\n</table>',
+		'Lead text\n1. First step\n2. Second step\n3. Third step',
+		'Lead text\n1) First paren\n2) Second paren',
+		'1. First\n   - nested bullet\n2. Second',
+		'1. First\n   1. Nested one\n   2. Nested two\n2. Second',
+		'## Steps\n2. Starting at two\n3. Then three',
+		'1. First\n\n   Second paragraph\n2. Second',
+		'1.\n   First line of item',
+		'## Heading\n1.\nNext line',
+		'-\nNext line',
+		'1. Step\n   ```\n   code\n   ```\n   Para\n2. Next',
+		'1. Step\n   <!-- comment\n   still comment -->\n2. Next',
+		'1. Step\n   <p>\n   inside p\n   </p>\n2. Next',
+		'1.     Code\n   2026. Inside?',
+		'1.     Code\n       more code\n       third line',
+		'1.     Code\n       more code\n   2026. Inside?',
+		'## Example\n\n    const a = 1;\n    const b = 2;',
+		'    # comment 1\n    # comment 2',
+		'    <div>a</div>\n    <div>b</div>',
+		'    code\nParagraph',
+		'- 1. First\n  2. Second',
+		'- <div>\n  Text inside div.\n  </div>',
+		'- <!--\n  comment\n  -->',
+		'- ## Heading\n  Paragraph under heading.',
+		'- 1.\n  Next line',
+		'1. -\nNext line',
+		'1. ### Step one\n   Do the thing.',
+		'- <details>\n  <summary>More</summary>\n  </details>',
+		'Heading\n--',
+		'- First\n-',
+		'> Quote\n---',
+		'> Quote\n> ===',
+	];
+	for (const sample of allowed) {
+		assert.deepEqual(lines(checkReadmeParagraphs(sample, 'README.md')), [], sample);
+	}
+	assert.deepEqual(lines(checkReadmeParagraphs('1. First\n   wrapped line\n2. Second', 'README.md')), [
+		`README.md:2: ${RUNS_ON}`,
+	]);
+	assert.deepEqual(lines(checkReadmeParagraphs('1. First\n\nParagraph\n2026. Wrapped year', 'README.md')), [
+		`README.md:4: ${RUNS_ON}`,
+	]);
+	assert.deepEqual(lines(checkReadmeParagraphs('1.\n\n   Paragraph\n2026. Wrapped year', 'README.md')), [
+		`README.md:4: ${RUNS_ON}`,
+	]);
+	assert.deepEqual(lines(checkReadmeParagraphs('1. First\n```\ncode\n```\n   Paragraph\n2026. Wrapped', 'README.md')), [
+		`README.md:6: ${RUNS_ON}`,
+	]);
+	assert.deepEqual(lines(checkReadmeParagraphs('1. First\n   ```\n   in item\n   ```\n```\nat root\n```\n   Paragraph\n2026. Wrapped', 'README.md')), [
+		`README.md:9: ${RUNS_ON}`,
+	]);
+	assert.deepEqual(lines(checkReadmeParagraphs('<!-- comment -->\nNext line\nwrapped line', 'README.md')), [
+		`README.md:3: ${RUNS_ON}`,
+	]);
+});
+
 test('makes heading anchors the way GitHub does', () => {
 	const markdown = [
 		'---',
