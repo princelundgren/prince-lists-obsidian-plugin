@@ -60,6 +60,19 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 	const startEpoch = syncEngine.getStopEpoch();
 	if (syncEngine.isAborted(startEpoch)) return false;
 
+	let createdCalendarUrl: string | null = null;
+	const cleanupCreatedCalendar = async (): Promise<void> => {
+		if (!createdCalendarUrl) return;
+		const url = createdCalendarUrl;
+		createdCalendarUrl = null;
+		if (syncEngine.isDisposed()) return;
+		try {
+			await provider.deleteCalendar(url);
+		} catch {
+			// Best-effort cleanup so a failed connect does not leave an orphaned calendar behind.
+		}
+	};
+
 	try {
 		await provider.discover();
 		if (syncEngine.isAborted(startEpoch)) return false;
@@ -71,6 +84,7 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 		const calendar = isNewCalendar
 			? await provider.createCalendar(`PrinceLists – ${app.vault.getName()}`)
 			: calendarChoice;
+		if (isNewCalendar) createdCalendarUrl = calendar.url;
 		if (syncEngine.isAborted(startEpoch)) return false;
 
 		const chosenCalendar = { url: calendar.url, id: calendar.id, name: calendar.displayName };
@@ -89,6 +103,7 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 		const previousTimeZone = switchingGoogleCalendar ? getCalendarTimeZone(app) : null;
 		const savedPending = await syncEngine.pauseAndDrain();
 		if (syncEngine.isAborted(startEpoch)) {
+			await cleanupCreatedCalendar();
 			await syncEngine.waitForTurnOff();
 			if (wasEnabled && isCalendarEnabled(app)) {
 				syncEngine.restorePending(savedPending);
@@ -102,6 +117,7 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 		}
 		syncEngine.resetHalt();
 		const rollback = async (): Promise<void> => {
+			await cleanupCreatedCalendar();
 			await syncEngine.waitForTurnOff();
 			const rollbackPending = await syncEngine.pauseAndDrain();
 			await syncEngine.waitForTurnOff();
@@ -151,6 +167,7 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 		}
 		setCalendarEnabled(app, true);
 		setChosenCalendar(app, chosenCalendar);
+		createdCalendarUrl = null;
 		options.onConnected?.();
 
 		if (isNewCalendar) {
@@ -160,11 +177,14 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 		}
 		return true;
 	} catch (err) {
+		await cleanupCreatedCalendar();
 		if (!syncEngine.isAborted(startEpoch)) {
 			const msg = err instanceof Error ? err.message : 'Calendar sign-in failed.';
 			notify(msg);
 		}
 		return false;
+	} finally {
+		await cleanupCreatedCalendar();
 	}
 }
 

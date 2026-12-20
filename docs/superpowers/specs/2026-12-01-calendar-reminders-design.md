@@ -366,7 +366,9 @@ AGENTS.md's dependency rule: this design names both packages, and the plan's tas
   once in a **Calendar created** popup; when 1 or more already exist, the user chooses an existing
   calendar or creates a new calendar for this vault (showing **Calendar created** when created), so
   a second vault on the same account can get its own calendar instead of joining the first vault's.
-  Two devices signing in at the same moment can still make two calendars (edge 29).
+  If sign-in fails or is aborted after creating a new calendar, PrinceLists makes a best-effort
+  attempt to delete that calendar before rolling back local credentials (unless the plugin is
+  unloading). Two devices signing in at the same moment can still make two calendars (edge 29).
 - **Events, not to-dos (call).** A to-do (`VTODO`) lands in an app's task list or nowhere,
   depending on the app; the alert the user asked for is an event's.
 
