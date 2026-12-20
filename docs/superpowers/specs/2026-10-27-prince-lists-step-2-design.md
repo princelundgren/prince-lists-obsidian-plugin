@@ -860,6 +860,11 @@ the plugin as it was before the page existed, except the Add button's, below, an
   choices is read as the default.
   - **A change shows at once** in the list views, the list blocks and the Schedule, and again when
     Sync brings one. It writes nothing to any list.
+- **Tag color:** "Tags on rows, in the tag strip, on open cards and in tag menus." See
+  [filtering by tag](2026-11-07-tag-filter-design.md), "Rows".
+- **Card animations:** "Animate cards when opening and closing. Always off when your system asks
+  for reduced motion." See [card animations](2026-12-09-card-animations-design.md), "Goals and
+  decisions".
 
 ### No onboarding (owner, 2026-11-04)
 
