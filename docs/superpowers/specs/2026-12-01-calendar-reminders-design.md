@@ -411,8 +411,8 @@ AGENTS.md's dependency rule: this design names both packages, and the plan's tas
 - **A failed check retries (call)** after 1, 5 and 15 minutes, then every 15 minutes while it keeps
   failing, so a reminder set during a network blip still goes out on a desktop left open. A check
   that leaves any event in doubt counts as failed. This runs only after a failure and stops at the
-  first success; it isn't a periodic scan. A 401 or a deleted calendar doesn't retry (edges 18
-  and 19).
+  first success; it isn't a periodic scan. A 401, missing stored credentials, a deleted calendar
+  or a refused calendar listing doesn't retry (edges 18 and 19, and below).
 - **Many events at once:** turning the calendar on sends a create for every dated item, one request
   at a time. A 429 or 503 ends the check into the retries, waiting longer when its `Retry-After`
   asks for it, up to an hour **(call)**; the record holds what was sent, so the next check goes on
@@ -432,6 +432,10 @@ AGENTS.md's dependency rule: this design names both packages, and the plan's tas
   on, one notice names the item (or says a reminder couldn't be removed when deleting an unrecorded
   event), and the record drops the event so the delete isn't retried on every check **(owner,
   2026-12-08)**.
+- **Any other 4xx refusal of a calendar listing** (such as a 403 to `REPORT` or a 400 or 403 from an events
+  list request; 408 Request Timeout stays transient and retries): checks stop, one notice reports
+  the refusal with the HTTP status when present, and sync does not retry automatically until the
+  user reconnects or runs Manual sync **(call)**.
 - **Hosts:** the server the user entered, and the hosts it names for that account's calendars
   during discovery, such as iCloud's own calendar-home host. Every URL a check requests is
   `https://`, including discovered ones. XML-discovered hosts on the entered server are trusted
@@ -549,8 +553,8 @@ Each one gets a test in the plan.
     the reminder of an item A has already ticked, B's update brings the event back. It goes again
     when Sync merges the two copies and B's check sees the tick. The same holds for any change two
     devices make to one item before Sync joins them.
-18. **The password is rejected (401):** one notice that says so, and no more tries until the
-    sign-in changes.
+18. **The password is rejected (401), or stored credentials are missing:** one notice asks the user
+    to disconnect and reconnect in the settings, and no more tries until the sign-in changes.
 19. **The calendar was deleted in the calendar app:** checks stop, and one notice asks the user to
     disconnect and reconnect in the settings **(call)**. Creating it again unasked could give
     two devices two calendars.
@@ -654,8 +658,9 @@ Each one gets a test in the plan.
 A duplicate alert, a missing alert for a reminder the vault holds, an alert for an item ticked on a
 device that reaches the calendar, the password in the vault, or any request while the calendar is
 off. Any of these is a failure even if the rest works, apart from the cases the edge cases accept:
-5, 16, 17, 21, 25, 26, 27, 29 and 31, and the failures a notice reports: a rejected password (18), a
-deleted calendar (19) and a refused event (Requests).
+5, 16, 17, 21, 25, 26, 27, 29 and 31, and the failures a notice reports: a rejected password or
+missing stored credentials (18), a deleted calendar (19), a refused event and a refused calendar
+listing (Requests).
 
 ## Risks to check before building
 

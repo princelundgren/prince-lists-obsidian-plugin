@@ -90,6 +90,7 @@ interface Harness {
 async function createHarness(options?: {
 	enabled?: boolean;
 	initRecord?: boolean;
+	createProvider?: () => CalendarProvider | null;
 	onLostRecord?: () => Promise<'send' | 'keep' | null>;
 	onTurnOff?: (opts: { deleteCalendar: boolean; provider: string }) => Promise<void> | void;
 }): Promise<Harness> {
@@ -213,7 +214,7 @@ async function createHarness(options?: {
 	harness.engine = new CalendarSyncEngine({
 		app: harness.app,
 		getDefaultHour: () => harness.defaultHour,
-		createProvider: () => harness.provider,
+		createProvider: () => (options?.createProvider ? options.createProvider() : harness.provider),
 		notify: (msg) => notices.push(msg),
 		hash: sha256,
 		now: () => new Date(2026, 11, 4, 10, 0),
@@ -371,29 +372,63 @@ describe('CalendarSyncEngine', () => {
 
 	test('backs off 1m, 5m, 15m with Retry-After, one notice per outage, and dispose clears timers (edge 20)', async () => {
 		const h = await createHarness();
+		const outageNotice = "Couldn't reach the calendar server. Calendar sync will retry automatically.";
+		const expectRetryAt = async (delayMs: number, label: string): Promise<void> => {
+			h.provider.calls.length = 0;
+			await vi.advanceTimersByTimeAsync(delayMs - 1);
+			expect(h.provider.calls, `before ${label}`).toEqual([]);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(h.provider.calls, `at ${label}`).toEqual(['update:Retry me:normal']);
+		};
 		h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-05'));
-		h.provider.nextError = new CalendarRequestError('rate-limited', '429', 120_000);
-		await h.engine.syncFile('Lists/Home.md');
-		expect(h.notices).toHaveLength(1);
 
-		// Not retried at 60s because Retry-After asked for 120s
-		h.provider.calls.length = 0;
-		await vi.advanceTimersByTimeAsync(60_000);
-		expect(h.provider.calls).toEqual([]);
+		try {
+			// Initial outage: 1m, 5m, 15m backoff with one notice for the whole outage
+			h.provider.nextError = new CalendarRequestError('transient', '500');
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.provider.calls).toEqual(['create:Retry me']);
+			expect(h.notices).toEqual([outageNotice]);
 
-		// Retried at 120s and succeeds (recovers from inDoubt!)
-		await vi.advanceTimersByTimeAsync(60_000);
-		expect(h.provider.calls).toEqual(['update:Retry me:normal']);
-		expect(h.provider.events.size).toBe(1);
+			for (const delayMs of [60_000, 300_000, 900_000]) {
+				h.provider.nextError = new CalendarRequestError('transient', '500');
+				await expectRetryAt(delayMs, `${delayMs}ms`);
+				expect(h.notices, `after ${delayMs}ms failure`).toEqual([outageNotice]);
+			}
 
-		// Failure followed by dispose() cancels pending retry timer
-		h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-06'));
-		h.provider.nextError = new CalendarRequestError('transient', '500');
-		await h.engine.syncFile('Lists/Home.md');
-		h.engine.dispose();
-		h.provider.calls.length = 0;
-		await vi.advanceTimersByTimeAsync(1_000_000);
-		expect(h.provider.calls).toEqual([]);
+			// Steady 15m cap, then recovery clears the pending timer
+			await expectRetryAt(900_000, '15m cap recovery');
+			expect(h.provider.events.size).toBe(1);
+			expect(h.notices).toEqual([outageNotice]);
+			expect(vi.getTimerCount()).toBe(0);
+
+			// Second outage after recovery: notice and backoff reset, Retry-After extends 1m to 120s, and a 30s Retry-After respects the 5m base floor
+			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-06'));
+			h.provider.nextError = new CalendarRequestError('rate-limited', '429', 120_000);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([outageNotice, outageNotice]);
+
+			h.provider.nextError = new CalendarRequestError('rate-limited', '429', 30_000);
+			await expectRetryAt(120_000, '120s Retry-After');
+			expect(h.notices).toEqual([outageNotice, outageNotice]);
+
+			await expectRetryAt(300_000, '5m base floor over 30s Retry-After');
+			expect([...h.provider.events.values()][0]?.day).toBe('2026-12-06');
+			expect(h.notices).toEqual([outageNotice, outageNotice]);
+			expect(vi.getTimerCount()).toBe(0);
+
+			// Unload cancels any pending retry timer
+			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-07'));
+			h.provider.nextError = new CalendarRequestError('transient', '500');
+			await h.engine.syncFile('Lists/Home.md');
+			expect(vi.getTimerCount()).toBe(1);
+			h.engine.dispose();
+			expect(vi.getTimerCount()).toBe(0);
+			h.provider.calls.length = 0;
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.provider.calls).toEqual([]);
+		} finally {
+			h.engine.dispose();
+		}
 	});
 
 	test('turnOff deletes calendar before disabling, or keeps enabled when delete fails (edge 25)', async () => {
@@ -1951,5 +1986,443 @@ describe('CalendarSyncEngine', () => {
 			h.engine.dispose();
 			setTimeoutSpy.mockRestore();
 		}
+	});
+
+	describe('missing stored credentials', () => {
+		const CALDAV_NOTICE = 'Calendar sync sign-in was rejected. Disconnect and reconnect in PrinceLists settings.';
+		const GOOGLE_NOTICE = 'Google Calendar sign-in expired. Disconnect and reconnect in PrinceLists settings.';
+
+		test('syncFile halts with one CalDAV notice and no retries when credentials are missing', async () => {
+			const createProvider = vi.fn(() => null);
+			const h = await createHarness({ createProvider });
+			h.files.set('Lists/Home.md', listText('- [ ] Pay rent ⏳ 2026-12-05'));
+
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+
+			await h.engine.syncFile('Lists/Home.md');
+			await h.engine.syncAll();
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+		});
+
+		test('syncAll halts with one Google notice when credentials are missing, including with a lost record', async () => {
+			const createProvider = vi.fn(() => null);
+			const onLostRecord = vi.fn(async () => 'send' as const);
+			const h = await createHarness({ initRecord: false, createProvider, onLostRecord });
+			setCalendarProvider(h.app, 'google');
+			h.files.set('Lists/Home.md', listText('- [ ] Dentist ⏳ 2026-12-05'));
+
+			await h.engine.syncAll();
+			expect(h.notices).toEqual([GOOGLE_NOTICE]);
+			expect(onLostRecord).not.toHaveBeenCalled();
+			expect(createProvider).toHaveBeenCalledTimes(1);
+
+			await h.engine.syncFile('Lists/Home.md');
+			await h.engine.syncAll();
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.notices).toEqual([GOOGLE_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+		});
+
+		test('cancels an active outage retry and halts when credentials disappear before retry fires', async () => {
+			let hasCreds = true;
+			let h!: Harness;
+			const createProvider = vi.fn(() => (hasCreds ? h.provider : null));
+			h = await createHarness({ createProvider });
+			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-05'));
+			h.provider.nextError = new CalendarRequestError('transient', '500');
+
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual(["Couldn't reach the calendar server. Calendar sync will retry automatically."]);
+			expect(vi.getTimerCount()).toBe(1);
+
+			hasCreds = false;
+			h.notices.length = 0;
+			createProvider.mockClear();
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(vi.getTimerCount()).toBe(0);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+		});
+
+		test('halts without further retries when credentials disappear before a scheduled outage retry fires', async () => {
+			let hasCreds = true;
+			let h!: Harness;
+			const createProvider = vi.fn(() => (hasCreds ? h.provider : null));
+			h = await createHarness({ createProvider });
+			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-05'));
+			h.provider.nextError = new CalendarRequestError('transient', '500');
+
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual(["Couldn't reach the calendar server. Calendar sync will retry automatically."]);
+
+			hasCreds = false;
+			h.notices.length = 0;
+			createProvider.mockClear();
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+			expect(vi.getTimerCount()).toBe(0);
+
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+		});
+
+		test('sendAllAgain re-surfaces the notice once when credentials are missing and stays halted without retrying', async () => {
+			const createProvider = vi.fn(() => null);
+			const h = await createHarness({ createProvider });
+			setCalendarProvider(h.app, 'google');
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([GOOGLE_NOTICE]);
+
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual([GOOGLE_NOTICE, GOOGLE_NOTICE]);
+
+			await h.engine.syncFile('Lists/Home.md');
+			await h.engine.syncAll();
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.notices).toEqual([GOOGLE_NOTICE, GOOGLE_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(2);
+		});
+
+		test('pendingFullReconcile retry halts with one notice when credentials disappear', async () => {
+			let hasCreds = true;
+			let h!: Harness;
+			const createProvider = vi.fn(() => (hasCreds ? h.provider : null));
+			h = await createHarness({ createProvider });
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+			h.provider.listEvents = async () => { throw new CalendarRequestError('transient', '500'); };
+
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual(["Couldn't reach the calendar server. Calendar sync will retry automatically."]);
+
+			hasCreds = false;
+			h.notices.length = 0;
+			createProvider.mockClear();
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			await h.engine.syncAll();
+			expect(h.notices).toEqual([CALDAV_NOTICE]);
+			expect(createProvider).toHaveBeenCalledTimes(1);
+		});
+
+		test('applyFirstSignIn halts with notice when enabled and missing credentials, and stays silent when disabled or without a chosen calendar', async () => {
+			const hEnabled = await createHarness({ createProvider: () => null });
+			expect(await hEnabled.engine.applyFirstSignIn('send')).toBe(false);
+			expect(hEnabled.notices).toEqual([CALDAV_NOTICE]);
+			await hEnabled.engine.syncFile('Lists/Home.md');
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(hEnabled.notices).toEqual([CALDAV_NOTICE]);
+
+			const hDisabled = await createHarness({ enabled: false, createProvider: () => null });
+			expect(await hDisabled.engine.applyFirstSignIn('send')).toBe(false);
+			expect(hDisabled.notices).toEqual([]);
+
+			const hNoCal = await createHarness({ createProvider: () => null });
+			setChosenCalendar(hNoCal.app, null);
+			expect(await hNoCal.engine.applyFirstSignIn('send')).toBe(false);
+			await hNoCal.engine.sendAllAgain();
+			expect(hNoCal.notices).toEqual([]);
+		});
+
+		test('inspectFirstSignIn throws unauthorized when credentials or chosen calendar are missing and returns aborted after dispose', async () => {
+			const createProvider = vi.fn(() => null);
+			const h = await createHarness({ createProvider });
+			await expect(h.engine.inspectFirstSignIn()).rejects.toMatchObject({
+				name: 'CalendarRequestError',
+				kind: 'unauthorized',
+			});
+			expect(createProvider).toHaveBeenCalledTimes(1);
+
+			createProvider.mockClear();
+			setChosenCalendar(h.app, null);
+			await expect(h.engine.inspectFirstSignIn()).rejects.toMatchObject({
+				name: 'CalendarRequestError',
+				kind: 'unauthorized',
+			});
+			expect(createProvider).not.toHaveBeenCalled();
+
+			h.engine.dispose();
+			const aborted = await h.engine.inspectFirstSignIn();
+			expect(aborted.aborted).toBe(true);
+			expect(createProvider).not.toHaveBeenCalled();
+		});
+
+		test('turnOff handles missing credentials cleanly without unauthorized notices', async () => {
+			const hKeep = await createHarness({ createProvider: () => null });
+			await hKeep.engine.syncAll();
+			expect(hKeep.notices).toEqual([CALDAV_NOTICE]);
+			hKeep.notices.length = 0;
+
+			expect(await hKeep.engine.turnOff(false)).toBe(true);
+			expect(hKeep.notices).toEqual([]);
+			expect(isCalendarEnabled(hKeep.app)).toBe(false);
+			expect(getChosenCalendar(hKeep.app)).toBeNull();
+
+			const hDelete = await createHarness({ createProvider: () => null });
+			expect(await hDelete.engine.turnOff(true)).toBe(false);
+			expect(hDelete.notices).toEqual(["Couldn't delete the calendar because sign-in details are missing."]);
+			expect(isCalendarEnabled(hDelete.app)).toBe(true);
+		});
+
+		test('disposed engine never shows a missing-credentials notice', async () => {
+			const createProvider = vi.fn(() => null);
+			const h = await createHarness({ createProvider });
+			h.engine.dispose();
+
+			await h.engine.syncFile('Lists/Home.md');
+			await h.engine.syncAll();
+			await h.engine.sendAllAgain();
+			expect(await h.engine.applyFirstSignIn('send')).toBe(false);
+			expect(h.notices).toEqual([]);
+			expect(createProvider).not.toHaveBeenCalled();
+		});
+
+		test('resolves provider once when runFullCheck and runFilesCheck delegate to each other', async () => {
+			let h!: Harness;
+			const createProvider = vi.fn(() => h.provider);
+			h = await createHarness({ createProvider });
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+
+			await h.engine.syncAll();
+			expect(createProvider).toHaveBeenCalledTimes(1);
+
+			createProvider.mockClear();
+			saveCalendarRecord(h.app, null);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(createProvider).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('refused calendar listing', () => {
+		const refusedNotice = (status?: number): string =>
+			status !== undefined
+				? `Calendar server refused to list reminders (${status}). Calendar sync paused.`
+				: 'Calendar server refused to list reminders. Calendar sync paused.';
+
+		const refuseListing = (h: Harness, err: CalendarRequestError): void => {
+			h.provider.listEvents = vi.fn(async () => {
+				h.provider.calls.push('listEvents');
+				throw err;
+			});
+		};
+
+		test('sendAllAgain halts with one refusal notice including status and schedules no retry on 403 listing refusal', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] Pay rent ⏳ 2026-12-05'));
+			refuseListing(h, new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403));
+
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+			expect(h.provider.calls).toEqual(['listEvents']);
+
+			await h.engine.syncFile('Lists/Home.md');
+			await h.engine.syncAll();
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(h.provider.calls).toEqual(['listEvents']);
+		});
+
+		test('lost-record full check via syncAll or syncFile halts on 400 listing refusal without prompting or retrying', async () => {
+			for (const trigger of ['syncAll', 'syncFile'] as const) {
+				const onLostRecord = vi.fn(async () => 'send' as const);
+				const h = await createHarness({ initRecord: false, onLostRecord });
+				h.files.set('Lists/Home.md', listText('- [ ] Dentist ⏳ 2026-12-05'));
+				refuseListing(h, new CalendarRequestError('event-refused', 'Google Calendar refused request (400).', undefined, 400));
+
+				if (trigger === 'syncAll') await h.engine.syncAll();
+				else await h.engine.syncFile('Lists/Home.md');
+
+				expect(h.notices).toEqual([refusedNotice(400)]);
+				expect(onLostRecord).not.toHaveBeenCalled();
+				expect(vi.getTimerCount()).toBe(0);
+				expect(h.provider.calls).toEqual(['listEvents']);
+
+				await h.engine.syncFile('Lists/Home.md');
+				await h.engine.syncAll();
+				await vi.advanceTimersByTimeAsync(1_000_000);
+				expect(h.notices).toEqual([refusedNotice(400)]);
+				expect(h.provider.calls).toEqual(['listEvents']);
+			}
+		});
+
+		test('handles refused listing without HTTP status gracefully and never prints undefined', async () => {
+			const h = await createHarness({ initRecord: false });
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+			refuseListing(h, new CalendarRequestError('event-refused', 'Invalid Google Calendar URL.'));
+
+			await h.engine.syncAll();
+			expect(h.notices).toEqual([refusedNotice()]);
+			expect(h.notices[0]).not.toContain('undefined');
+			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		test('cancels a live outage retry timer immediately when a lost-record check hits a 403 listing refusal', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+			h.provider.nextError = new CalendarRequestError('transient', '500', undefined, 500);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(vi.getTimerCount()).toBe(1);
+
+			saveCalendarRecord(h.app, null);
+			h.notices.length = 0;
+			h.provider.calls.length = 0;
+			refuseListing(h, new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403));
+
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.provider.calls).toEqual(['listEvents']);
+		});
+
+		test('cancels pendingFullReconcile outage retry and halts when retry hits a 403 listing refusal', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+			let attempt = 0;
+			h.provider.listEvents = vi.fn(async () => {
+				attempt++;
+				h.provider.calls.push(`listEvents:${attempt}`);
+				if (attempt === 1) throw new CalendarRequestError('transient', '500', undefined, 500);
+				throw new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403);
+			});
+
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual(["Couldn't reach the calendar server. Calendar sync will retry automatically."]);
+			expect(vi.getTimerCount()).toBe(1);
+
+			h.notices.length = 0;
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+			expect(h.provider.calls).toEqual(['listEvents:1', 'listEvents:2']);
+
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			await h.engine.syncAll();
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(h.provider.calls).toEqual(['listEvents:1', 'listEvents:2']);
+		});
+
+		test('manual sendAllAgain retries after halt, preserves forceDefaultHour, and recovers into sync or outage', async () => {
+			const h = await createHarness({ initRecord: false });
+			h.files.set('Lists/Home.md', listText('- [ ] Morning ⏳ 2026-12-05'));
+			const existingId = `pl1-${await sha256('princelists-1\x00Lists/Home.md\x00Morning\x000')}`;
+			h.provider.events.set(existingId, {
+				id: existingId, summary: 'Morning', day: '2026-12-05', time: '09:00',
+				atDefaultHour: true, description: 'obsidian://open?vault=TestVault&file=Lists%2FHome.md', pastDays: -1,
+			});
+
+			let mode: 'refused' | 'outage' | 'ok' = 'refused';
+			const origList = h.provider.listEvents.bind(h.provider);
+			h.provider.listEvents = async (url) => {
+				if (mode === 'refused') throw new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403);
+				if (mode === 'outage') throw new CalendarRequestError('transient', '500', undefined, 500);
+				return origList(url);
+			};
+
+			h.defaultHour = '08:00';
+			await h.engine.syncAll({ forceDefaultHour: true });
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+
+			// Manual retry while still refused re-surfaces once and stays halted.
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual([refusedNotice(403), refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+
+			// Manual retry hitting a real outage notifies as an outage and schedules a retry.
+			mode = 'outage';
+			h.notices.length = 0;
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual(["Couldn't reach the calendar server. Calendar sync will retry automatically."]);
+			expect(vi.getTimerCount()).toBe(1);
+
+			// Once server allows listing, manual sync recovers and applies pending forceDefaultHour.
+			mode = 'ok';
+			h.provider.calls.length = 0;
+			await h.engine.sendAllAgain();
+			expect(h.provider.calls).toEqual(['listEvents', 'update:Morning:force']);
+			expect(h.provider.events.get(existingId)?.time).toBe('08:00');
+			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		test('preserves forceDefaultHour changed while already halted and applies it on sendAllAgain', async () => {
+			const h = await createHarness({ initRecord: false });
+			h.files.set('Lists/Home.md', listText('- [ ] Morning ⏳ 2026-12-05'));
+			const existingId = `pl1-${await sha256('princelists-1\x00Lists/Home.md\x00Morning\x000')}`;
+			h.provider.events.set(existingId, {
+				id: existingId, summary: 'Morning', day: '2026-12-05', time: '09:00',
+				atDefaultHour: true, description: 'obsidian://open?vault=TestVault&file=Lists%2FHome.md', pastDays: -1,
+			});
+
+			let refused = true;
+			const origList = h.provider.listEvents.bind(h.provider);
+			h.provider.listEvents = async (url) => {
+				if (refused) throw new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403);
+				return origList(url);
+			};
+
+			await h.engine.syncAll();
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+
+			// Change default hour while halted: stays quiet and makes no requests.
+			h.provider.calls.length = 0;
+			h.defaultHour = '08:00';
+			await h.engine.syncAll({ forceDefaultHour: true });
+			expect(h.provider.calls).toEqual([]);
+			expect(h.notices).toEqual([refusedNotice(403)]);
+
+			// When server recovers and user runs Manual sync, existing default-hour event updates.
+			refused = false;
+			await h.engine.sendAllAgain();
+			expect(h.provider.calls).toEqual(['listEvents', 'update:Morning:force']);
+			expect(h.provider.events.get(existingId)?.time).toBe('08:00');
+		});
+
+		test('connectCalendarProvider surfaces listing refusal without halting an already-connected calendar', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] Existing ⏳ 2026-12-05'));
+			await h.engine.syncFile('Lists/Home.md');
+			h.provider.calls.length = 0;
+
+			const connectNotices: string[] = [];
+			const refusedProvider: CalendarProvider = {
+				discover: vi.fn(async () => {}),
+				listPrinceListsCalendars: vi.fn(async () => [{ url: 'https://cal2.example.com/princelists-2/', id: 'princelists-2', displayName: 'PL 2' }]),
+				createCalendar: vi.fn(), deleteCalendar: vi.fn(), calendarExists: vi.fn(async () => true),
+				listEvents: vi.fn(async () => { throw new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403); }),
+				createEvent: vi.fn(), updateEvent: vi.fn(), deleteEvent: vi.fn(),
+			};
+
+			const ok = await connectCalendarProvider({
+				app: h.app, syncEngine: h.engine, provider: refusedProvider, providerPreset: 'custom',
+				notify: (msg) => connectNotices.push(msg),
+			});
+
+			expect(ok).toBe(false);
+			expect(connectNotices).toEqual(['Calendar server refused request (403).']);
+			expect(h.notices).toEqual([]);
+
+			h.files.set('Lists/Home.md', listText('- [ ] Existing ⏳ 2026-12-05', '- [ ] New ⏳ 2026-12-06'));
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.provider.calls).toEqual(['create:New']);
+		});
 	});
 });

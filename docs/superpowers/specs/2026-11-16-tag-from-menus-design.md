@@ -52,14 +52,23 @@ A heading has one way: its tags are in its text, so the tag goes in the text.
 ## The menus
 
 - **Tag… (owner)** goes in the heading menu after Rename heading, in its group, so the heading
-  menu groups Select; New item, New text, New heading below, Rename heading and Tag…; Edit in Markdown;
-  Collapse or Expand all headings; Delete heading **(call)**. The name is the selection's menu's
-  ([tagging a selection](2026-11-12-select-tags-design.md), "The selection's menu").
+  menu groups Select; New item, New text, New heading below, Rename heading and Tag…; Move section
+  to list… (when other lists exist), Cut section, Copy section, Paste, Duplicate section and Share
+  section; Edit in Markdown; Collapse or Expand all headings; Delete heading **(call)**. The name
+  is the selection's menu's ([tagging a selection](2026-11-12-select-tags-design.md), "The
+  selection's menu"). The move, clipboard, duplicate and share group comes from [move actions and
+  clipboard](2026-12-10-move-and-clipboard-design.md) ("Section actions (heading menu and focused
+  heading)" and "Menu layout and icons") and [share](2026-12-10-share-design.md) ("Menu placement
+  and icon").
 - **Tag list… (owner)** goes in the background's menu after New heading, and in the pane's ⋯ menu
   before Show archived items, shown only on a list as that item is **(call)**.
 - **While selecting,** the menus open as they do today: a tap on a heading selects it, and only a
   right-click on a heading outside the selection opens its menu with Tag….
-- **A list inside another note** has neither menu, so nothing changes there.
+- **A list inside another note:** a top-level embedded list has the heading menu with Tag… (in
+  Obsidian's tag modal so it is never clipped; see
+  [embedded list cards](2026-12-06-embedded-list-cards-design.md), "Popovers, menus and Open in
+  list"), and still has no background or pane menu, no Tag list… and no list tags beside its title.
+  A compact nested list inside another list's notes has no heading, background or pane menu.
 
 ## The popover
 
