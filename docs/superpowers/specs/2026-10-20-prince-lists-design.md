@@ -207,7 +207,7 @@ These are wanted later, roughly in this order. The file format already leaves ro
   - It must work alongside the Tasks and Kanban plugins in the same vault.
 - **Sync.** Obsidian Sync can carry a vault between devices, and agents may also edit notes in a
   vault. So a list file can change while it is open in the view.
-- **Open source (owner, 2026-10-20).** `princelundgren/PrinceListsObsidianPlugin` is open source
+- **Open source (owner, 2026-10-20).** `princelundgren/prince-lists-obsidian-plugin` is open source
   under the MIT license.
   - It goes to Obsidian's community directory after the first release.
   - An agent gives every pull request from a branch in this repository a first pass, as the
