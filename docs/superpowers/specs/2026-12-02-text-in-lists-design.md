@@ -88,8 +88,11 @@ nothing is written in the background, and only documented Obsidian APIs are used
   shows and not its line, so an edit above it doesn't render it, or its embeds, again. Two texts that
   read alike are interchangeable.
 - **Collapse hides it,** with the rest of its section, as today.
-- **The Schedule and a list shown inside another note** leave texts out (call), as they leave out
-  untouched content today: neither has an editor.
+- **The Schedule and a compact nested list** (inside another list's notes) leave texts out (call),
+  as they leave out untouched content today: neither has an editor. Top-level embedded lists draw,
+  edit, drag and right-click texts as the list view does
+  ([embedded list cards](2026-12-06-embedded-list-cards-design.md), "Popovers, menus and Open in
+  list").
 
 ## Editing
 
