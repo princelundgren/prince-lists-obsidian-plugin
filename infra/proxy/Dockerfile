@@ -2,8 +2,8 @@ FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09
 
 WORKDIR /app
 
-COPY --chown=node:node package.json ./
-COPY --chown=node:node src/server.ts src/callback.ts src/token.ts ./src/
+COPY package.json ./
+COPY src/ ./src/
 
 USER node
 

@@ -29,5 +29,5 @@ jobs:
               env:
                   TZ: America/New_York
             - run: npx --no-install tsc --noEmit -p infra/proxy/tsconfig.json
-            - run: node --test "src/*.test.ts"
+            - run: node --test "src/**/*.test.ts"
               working-directory: infra/proxy
