@@ -2,6 +2,8 @@
 // CommonMark inline links and reference definitions.
 
 export const LINE_BREAK = /\r\n|\r|\n/;
+export const FENCE_OPENER = /^[ \t]*(?:(`{3,})[^`]*|(~{3,}).*)$/;
+export const FENCE_CLOSER = /^[ \t]*(`{3,}|~{3,})[ \t]*$/;
 // A space, not '', so the text on either side of a span doesn't join into one word.
 export const withoutCodeSpans = (line) => line.replace(/(`+).*?\1/g, ' ');
 
@@ -17,13 +19,13 @@ export function* proseLines(markdown) {
 	for (; index < lines.length; index++) {
 		const line = lines[index];
 		if (fence) {
-			const closer = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+			const closer = FENCE_CLOSER.exec(line)?.[1];
 			if (closer && closer[0] === fence[0] && closer.length >= fence.length) {
 				fence = null;
 			}
 			continue;
 		}
-		const opener = /^[ \t]*(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line);
+		const opener = FENCE_OPENER.exec(line);
 		if (opener) {
 			fence = opener[1] ?? opener[2];
 		} else {
@@ -179,7 +181,7 @@ export function stripInlineLinks(text) {
 	return out + text.slice(i);
 }
 
-const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+export const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const LIST_ITEM = /^[ \t]*(?:[-*+][ \t]|\d{1,9}[.)][ \t])/;
 
 // Yields { index, line, cleaned, refDest, links } for each prose line, carrying a paragraph

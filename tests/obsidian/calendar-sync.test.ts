@@ -2208,4 +2208,221 @@ describe('CalendarSyncEngine', () => {
 			expect(createProvider).toHaveBeenCalledTimes(1);
 		});
 	});
+
+	describe('refused calendar listing', () => {
+		const refusedNotice = (status?: number): string =>
+			status !== undefined
+				? `Calendar server refused to list reminders (${status}). Calendar sync paused.`
+				: 'Calendar server refused to list reminders. Calendar sync paused.';
+
+		const refuseListing = (h: Harness, err: CalendarRequestError): void => {
+			h.provider.listEvents = vi.fn(async () => {
+				h.provider.calls.push('listEvents');
+				throw err;
+			});
+		};
+
+		test('sendAllAgain halts with one refusal notice including status and schedules no retry on 403 listing refusal', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] Pay rent ⏳ 2026-12-05'));
+			refuseListing(h, new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403));
+
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+			expect(h.provider.calls).toEqual(['listEvents']);
+
+			await h.engine.syncFile('Lists/Home.md');
+			await h.engine.syncAll();
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(h.provider.calls).toEqual(['listEvents']);
+		});
+
+		test('lost-record full check via syncAll or syncFile halts on 400 listing refusal without prompting or retrying', async () => {
+			for (const trigger of ['syncAll', 'syncFile'] as const) {
+				const onLostRecord = vi.fn(async () => 'send' as const);
+				const h = await createHarness({ initRecord: false, onLostRecord });
+				h.files.set('Lists/Home.md', listText('- [ ] Dentist ⏳ 2026-12-05'));
+				refuseListing(h, new CalendarRequestError('event-refused', 'Google Calendar refused request (400).', undefined, 400));
+
+				if (trigger === 'syncAll') await h.engine.syncAll();
+				else await h.engine.syncFile('Lists/Home.md');
+
+				expect(h.notices).toEqual([refusedNotice(400)]);
+				expect(onLostRecord).not.toHaveBeenCalled();
+				expect(vi.getTimerCount()).toBe(0);
+				expect(h.provider.calls).toEqual(['listEvents']);
+
+				await h.engine.syncFile('Lists/Home.md');
+				await h.engine.syncAll();
+				await vi.advanceTimersByTimeAsync(1_000_000);
+				expect(h.notices).toEqual([refusedNotice(400)]);
+				expect(h.provider.calls).toEqual(['listEvents']);
+			}
+		});
+
+		test('handles refused listing without HTTP status gracefully and never prints undefined', async () => {
+			const h = await createHarness({ initRecord: false });
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+			refuseListing(h, new CalendarRequestError('event-refused', 'Invalid Google Calendar URL.'));
+
+			await h.engine.syncAll();
+			expect(h.notices).toEqual([refusedNotice()]);
+			expect(h.notices[0]).not.toContain('undefined');
+			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		test('cancels a live outage retry timer immediately when a lost-record check hits a 403 listing refusal', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+			h.provider.nextError = new CalendarRequestError('transient', '500', undefined, 500);
+			await h.engine.syncFile('Lists/Home.md');
+			expect(vi.getTimerCount()).toBe(1);
+
+			saveCalendarRecord(h.app, null);
+			h.notices.length = 0;
+			h.provider.calls.length = 0;
+			refuseListing(h, new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403));
+
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			expect(h.provider.calls).toEqual(['listEvents']);
+		});
+
+		test('cancels pendingFullReconcile outage retry and halts when retry hits a 403 listing refusal', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] Task ⏳ 2026-12-05'));
+			let attempt = 0;
+			h.provider.listEvents = vi.fn(async () => {
+				attempt++;
+				h.provider.calls.push(`listEvents:${attempt}`);
+				if (attempt === 1) throw new CalendarRequestError('transient', '500', undefined, 500);
+				throw new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403);
+			});
+
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual(["Couldn't reach the calendar server. Calendar sync will retry automatically."]);
+			expect(vi.getTimerCount()).toBe(1);
+
+			h.notices.length = 0;
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+			expect(h.provider.calls).toEqual(['listEvents:1', 'listEvents:2']);
+
+			await vi.advanceTimersByTimeAsync(1_000_000);
+			await h.engine.syncAll();
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(h.provider.calls).toEqual(['listEvents:1', 'listEvents:2']);
+		});
+
+		test('manual sendAllAgain retries after halt, preserves forceDefaultHour, and recovers into sync or outage', async () => {
+			const h = await createHarness({ initRecord: false });
+			h.files.set('Lists/Home.md', listText('- [ ] Morning ⏳ 2026-12-05'));
+			const existingId = `pl1-${await sha256('princelists-1\x00Lists/Home.md\x00Morning\x000')}`;
+			h.provider.events.set(existingId, {
+				id: existingId, summary: 'Morning', day: '2026-12-05', time: '09:00',
+				atDefaultHour: true, description: 'obsidian://open?vault=TestVault&file=Lists%2FHome.md', pastDays: -1,
+			});
+
+			let mode: 'refused' | 'outage' | 'ok' = 'refused';
+			const origList = h.provider.listEvents.bind(h.provider);
+			h.provider.listEvents = async (url) => {
+				if (mode === 'refused') throw new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403);
+				if (mode === 'outage') throw new CalendarRequestError('transient', '500', undefined, 500);
+				return origList(url);
+			};
+
+			h.defaultHour = '08:00';
+			await h.engine.syncAll({ forceDefaultHour: true });
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+
+			// Manual retry while still refused re-surfaces once and stays halted.
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual([refusedNotice(403), refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+
+			// Manual retry hitting a real outage notifies as an outage and schedules a retry.
+			mode = 'outage';
+			h.notices.length = 0;
+			await h.engine.sendAllAgain();
+			expect(h.notices).toEqual(["Couldn't reach the calendar server. Calendar sync will retry automatically."]);
+			expect(vi.getTimerCount()).toBe(1);
+
+			// Once server allows listing, manual sync recovers and applies pending forceDefaultHour.
+			mode = 'ok';
+			h.provider.calls.length = 0;
+			await h.engine.sendAllAgain();
+			expect(h.provider.calls).toEqual(['listEvents', 'update:Morning:force']);
+			expect(h.provider.events.get(existingId)?.time).toBe('08:00');
+			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		test('preserves forceDefaultHour changed while already halted and applies it on sendAllAgain', async () => {
+			const h = await createHarness({ initRecord: false });
+			h.files.set('Lists/Home.md', listText('- [ ] Morning ⏳ 2026-12-05'));
+			const existingId = `pl1-${await sha256('princelists-1\x00Lists/Home.md\x00Morning\x000')}`;
+			h.provider.events.set(existingId, {
+				id: existingId, summary: 'Morning', day: '2026-12-05', time: '09:00',
+				atDefaultHour: true, description: 'obsidian://open?vault=TestVault&file=Lists%2FHome.md', pastDays: -1,
+			});
+
+			let refused = true;
+			const origList = h.provider.listEvents.bind(h.provider);
+			h.provider.listEvents = async (url) => {
+				if (refused) throw new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403);
+				return origList(url);
+			};
+
+			await h.engine.syncAll();
+			expect(h.notices).toEqual([refusedNotice(403)]);
+			expect(vi.getTimerCount()).toBe(0);
+
+			// Change default hour while halted: stays quiet and makes no requests.
+			h.provider.calls.length = 0;
+			h.defaultHour = '08:00';
+			await h.engine.syncAll({ forceDefaultHour: true });
+			expect(h.provider.calls).toEqual([]);
+			expect(h.notices).toEqual([refusedNotice(403)]);
+
+			// When server recovers and user runs Manual sync, existing default-hour event updates.
+			refused = false;
+			await h.engine.sendAllAgain();
+			expect(h.provider.calls).toEqual(['listEvents', 'update:Morning:force']);
+			expect(h.provider.events.get(existingId)?.time).toBe('08:00');
+		});
+
+		test('connectCalendarProvider surfaces listing refusal without halting an already-connected calendar', async () => {
+			const h = await createHarness();
+			h.files.set('Lists/Home.md', listText('- [ ] Existing ⏳ 2026-12-05'));
+			await h.engine.syncFile('Lists/Home.md');
+			h.provider.calls.length = 0;
+
+			const connectNotices: string[] = [];
+			const refusedProvider: CalendarProvider = {
+				discover: vi.fn(async () => {}),
+				listPrinceListsCalendars: vi.fn(async () => [{ url: 'https://cal2.example.com/princelists-2/', id: 'princelists-2', displayName: 'PL 2' }]),
+				createCalendar: vi.fn(), deleteCalendar: vi.fn(), calendarExists: vi.fn(async () => true),
+				listEvents: vi.fn(async () => { throw new CalendarRequestError('event-refused', 'Calendar server refused request (403).', undefined, 403); }),
+				createEvent: vi.fn(), updateEvent: vi.fn(), deleteEvent: vi.fn(),
+			};
+
+			const ok = await connectCalendarProvider({
+				app: h.app, syncEngine: h.engine, provider: refusedProvider, providerPreset: 'custom',
+				notify: (msg) => connectNotices.push(msg),
+			});
+
+			expect(ok).toBe(false);
+			expect(connectNotices).toEqual(['Calendar server refused request (403).']);
+			expect(h.notices).toEqual([]);
+
+			h.files.set('Lists/Home.md', listText('- [ ] Existing ⏳ 2026-12-05', '- [ ] New ⏳ 2026-12-06'));
+			await h.engine.syncFile('Lists/Home.md');
+			expect(h.provider.calls).toEqual(['create:New']);
+		});
+	});
 });
