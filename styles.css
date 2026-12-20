@@ -3258,6 +3258,7 @@ button.princelists-block-new-item {
 .princelists-is-mobile button.princelists-block-new-item {
 	width: 44px;
 	height: 44px;
+	/* Keep zero padding against Obsidian's (0,2,1) .is-tablet button:not(.clickable-icon) rule. */
 	padding: 0;
 }
 
