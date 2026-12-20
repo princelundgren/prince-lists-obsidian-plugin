@@ -1,6 +1,10 @@
 // The docs check's rules, as pure functions. check-docs.mjs runs them on the repo and on pull
 // request text.
-import { dirname, join, normalize } from 'node:path/posix';
+import { LINE_BREAK, proseLines, proseWithoutLinks } from './docs-markdown.mjs';
+
+export { checkLinks, checkRawLinks, headingAnchors, headingSlug } from './docs-links.mjs';
+
+const finding = (path, line, message) => ({ path, line, message });
 
 const BRITISH = new Map(`
 	behaviour behavior, behaviours behaviors, behavioural behavioral,
@@ -44,12 +48,8 @@ for (const stem of [
 // Not \b, which knows only ASCII letters and would end a word at a letter like é.
 const WORD = (alternatives) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives})(?![\\p{L}\\p{N}])`, 'giu');
 
-const LINE_BREAK = /\r\n|\r|\n/;
-// A space, not '', so the text on either side of a span doesn't join into one word.
-const withoutCodeSpans = (line) => line.replace(/(`+).*?\1/g, ' ');
 // A URL can't be respelled.
 const withoutUrls = (line) => line
-	.replace(/\]\([^)]*\)/g, '] ')
 	.replace(/<[a-z][a-z\d+.-]*:[^\s>]*>/gi, ' ')
 	.replace(/https?:\/\/\S+/g, ' ');
 
@@ -72,14 +72,12 @@ const TEXT_RULES = [
 	{ pattern: /(?<![\w.-])[a-z]:[\\/]users[\\/]/gi, message: (match) => `local path "${match}"` },
 ];
 
-const finding = (path, line, message) => ({ path, line, message });
-
 export function checkText(text, path) {
 	const findings = [];
-	const prose = new Map(proseLines(text));
+	const prose = new Map(proseWithoutLinks(text));
 	text.split(LINE_BREAK).forEach((line, index) => {
 		for (const { proseOnly, pattern, message } of TEXT_RULES) {
-			const scanned = proseOnly ? withoutUrls(withoutCodeSpans(prose.get(index) ?? '')) : line;
+			const scanned = proseOnly ? withoutUrls(prose.get(index) ?? '') : line;
 			// NFC, so a letter typed as a base letter plus a combining mark is caught too.
 			for (const [match] of scanned.normalize('NFC').matchAll(pattern)) {
 				findings.push(finding(path, index + 1, message(match)));
@@ -107,153 +105,6 @@ export function checkReadmeParagraphs(text, path) {
 			findings.push(finding(path, index + 1, "paragraph runs on from the line above: Obsidian's plugin browser shows the break, so join the lines"));
 		}
 		above = { index, line };
-	}
-	return findings;
-}
-
-// Yields [lineIndex, line] for each line outside front matter and fenced code blocks. Fences
-// follow CommonMark, except that an opener may be indented any amount, as in a list item.
-function* proseLines(markdown) {
-	const lines = markdown.split(LINE_BREAK);
-	let index = 0;
-	if (lines[0] === '---') {
-		index = lines.indexOf('---', 1) + 1;
-	}
-	let fence = null;
-	for (; index < lines.length; index++) {
-		const line = lines[index];
-		if (fence) {
-			const closer = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
-			if (closer && closer[0] === fence[0] && closer.length >= fence.length) {
-				fence = null;
-			}
-			continue;
-		}
-		const opener = /^[ \t]*(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line);
-		if (opener) {
-			fence = opener[1] ?? opener[2];
-		} else {
-			yield [index, line];
-		}
-	}
-}
-
-// GitHub's rule, as github-slugger implements it: strip the markup, lowercase, drop everything but
-// letters, marks, digits, underscores, hyphens and spaces, then turn each space into a hyphen.
-export function headingSlug(heading) {
-	return heading
-		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-		.replace(/<[^>]*>/g, '')
-		.replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
-		.trim()
-		.toLowerCase()
-		.replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\- ]/gu, '')
-		.replace(/ /g, '-');
-}
-
-export function headingAnchors(markdown) {
-	const counts = new Map();
-	const anchors = new Set();
-	for (const [, line] of proseLines(markdown)) {
-		const heading = /^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(line);
-		if (!heading) {
-			continue;
-		}
-		const base = headingSlug(heading[1] ?? '');
-		let anchor = base;
-		while (counts.has(anchor)) {
-			counts.set(base, counts.get(base) + 1);
-			anchor = `${base}-${counts.get(base)}`;
-		}
-		counts.set(anchor, 0);
-		anchors.add(anchor);
-	}
-	return anchors;
-}
-
-// The link's target path from the repo root, and its fragment, or null when it has none.
-function resolveLink(from, rawTarget) {
-	const hashAt = rawTarget.indexOf('#');
-	const pathPart = (hashAt === -1 ? rawTarget : rawTarget.slice(0, hashAt)).replace(/\?.*/, '');
-	const fragment = hashAt === -1 ? null : decodeURIComponent(rawTarget.slice(hashAt + 1));
-	const decoded = decodeURIComponent(pathPart);
-	if (decoded === '') {
-		return { target: from, fragment };
-	}
-	const joined = decoded.startsWith('/') ? decoded.slice(1) || '.' : join(dirname(from), decoded);
-	return { target: normalize(joined).replace(/(.)\/$/, '$1'), fragment };
-}
-
-// docs maps each checked Markdown path to its text; files holds every path in the repo.
-export function checkLinks(docs, files) {
-	const findings = [];
-	const anchorCache = new Map();
-	const anchorsOf = (path) => {
-		if (!anchorCache.has(path)) {
-			anchorCache.set(path, headingAnchors(docs.get(path)));
-		}
-		return anchorCache.get(path);
-	};
-	const exists = (path) => path === '.' || files.has(path) || [...files].some((p) => p.startsWith(`${path}/`));
-
-	for (const [path, text] of docs) {
-		for (const [index, line] of proseLines(text)) {
-			const links = withoutCodeSpans(line).matchAll(/\]\(\s*<?([^\s<>)]*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g);
-			for (const [, rawTarget] of links) {
-				if (/^[a-z][a-z\d+.-]*:|^\/\//i.test(rawTarget)) {
-					continue;
-				}
-				const report = (problem) => findings.push(finding(path, index + 1, `broken link "${rawTarget}": ${problem}`));
-				let link;
-				try {
-					link = resolveLink(path, rawTarget);
-				} catch (error) {
-					if (!(error instanceof URIError)) {
-						throw error;
-					}
-					report('bad percent-encoding');
-					continue;
-				}
-				const { target, fragment } = link;
-				if (!exists(target)) {
-					report(`no file ${target}`);
-				} else if (fragment && docs.has(target) && !anchorsOf(target).has(fragment)) {
-					report(`no heading #${fragment} in ${target}`);
-				}
-			}
-		}
-	}
-	return findings;
-}
-
-// Owner and repo match in any case, as GitHub serves them; checkRawLinks checks the branch exactly.
-const RAW_LINK = /https:\/\/raw\.githubusercontent\.com\/princelundgren\/prince-lists-obsidian-plugin\/((?:refs\/heads\/)?main)\/([^\s"'<>)?#]*[^\s"'<>)?#.,;:!])/gi;
-
-// Reports raw.githubusercontent.com links to this repo's main whose file isn't in files; checkLinks skips URLs.
-export function checkRawLinks(docs, files) {
-	const findings = [];
-	for (const [path, text] of docs) {
-		for (const [index, line] of proseLines(text)) {
-			for (const [url, branch, encoded] of withoutCodeSpans(line).matchAll(RAW_LINK)) {
-				if (branch !== 'main' && branch !== 'refs/heads/main') {
-					continue;
-				}
-				const report = (problem) => findings.push(finding(path, index + 1, `broken link "${url}": ${problem}`));
-				let target;
-				try {
-					target = decodeURIComponent(encoded);
-				} catch (error) {
-					if (!(error instanceof URIError)) {
-						throw error;
-					}
-					report('bad percent-encoding');
-					continue;
-				}
-				if (!files.has(target)) {
-					report(`no file ${target}`);
-				}
-			}
-		}
 	}
 	return findings;
 }

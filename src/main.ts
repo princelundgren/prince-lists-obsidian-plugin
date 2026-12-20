@@ -101,6 +101,7 @@ export default class PrinceListsPlugin extends Plugin {
 						app: this.app,
 						tokenManager: this.googleTokenManager,
 						deleteCalendar,
+						isDisposed: () => this.calendarSync.isDisposed(),
 					});
 				} else {
 					this.googleTokenManager.clear();
