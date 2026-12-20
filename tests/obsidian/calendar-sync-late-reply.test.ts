@@ -253,6 +253,8 @@ describe('CalendarSyncEngine late replies after timed-out requests', () => {
 
 		await h.engine.syncFile('Lists/Home.md');
 		const id = Object.keys(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0] as string;
+		await h.engine.pauseAndDrain();
+		saveCalendarRecord(h.app, {});
 		h.files.set('Lists/Home.md', listText('- [x] Ghost ⏳ 2026-12-05'));
 		h.files.set('Lists/Other.md', listText('- [ ] Other ⏳ 2026-12-06'));
 		const otherSync = h.engine.syncFile('Lists/Other.md');
@@ -265,7 +267,8 @@ describe('CalendarSyncEngine late replies after timed-out requests', () => {
 		await otherSync;
 
 		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBe(true);
-		await vi.advanceTimersByTimeAsync(60_000);
+		expect(vi.getTimerCount()).toBe(1);
+		await vi.advanceTimersByTimeAsync(300_000);
 		expect(h.events.has(id)).toBe(false);
 		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']).toEqual({});
 		expect(vi.getTimerCount()).toBe(0);

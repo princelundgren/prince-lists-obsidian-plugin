@@ -46,30 +46,37 @@ export class InFlightTracker {
 	private readonly counts = new Map<string, number>();
 	private readonly timedOut = new Map<string, PendingTimedOut>();
 
-	begin(id: string): number {
-		const epoch = (this.epochs.get(id) ?? 0) + 1;
-		this.epochs.set(id, epoch);
-		this.counts.set(id, (this.counts.get(id) ?? 0) + 1);
+	private key(calendarUrl: string, id: string): string {
+		return `${calendarUrl}\0${id}`;
+	}
+
+	begin(id: string, calendarUrl = ''): number {
+		const k = this.key(calendarUrl, id);
+		const epoch = (this.epochs.get(k) ?? 0) + 1;
+		this.epochs.set(k, epoch);
+		this.counts.set(k, (this.counts.get(k) ?? 0) + 1);
 		return epoch;
 	}
 
-	finish(id: string, epoch: number): boolean {
-		const current = this.counts.get(id) ?? 0;
+	finish(id: string, epoch: number, calendarUrl = ''): boolean {
+		const k = this.key(calendarUrl, id);
+		const current = this.counts.get(k) ?? 0;
 		const next = Math.max(0, current - 1);
-		const settled = next === 0 && this.epochs.get(id) === epoch;
+		const settled = next === 0 && this.epochs.get(k) === epoch;
 		if (next === 0) {
-			this.counts.delete(id);
-			this.epochs.delete(id);
+			this.counts.delete(k);
+			this.epochs.delete(k);
 		} else {
-			this.counts.set(id, next);
+			this.counts.set(k, next);
 		}
 		return settled;
 	}
 
 	/** Records an abandoned request whose underlying reply has not settled yet. */
 	markTimedOut(calendarUrl: string, event: LateReplyEvent): void {
-		const prev = this.timedOut.get(event.id);
-		this.timedOut.set(event.id, {
+		const k = this.key(calendarUrl, event.id);
+		const prev = this.timedOut.get(k);
+		this.timedOut.set(k, {
 			calendarUrl,
 			event,
 			count: (prev?.count ?? 0) + 1,
@@ -80,25 +87,47 @@ export class InFlightTracker {
 	 * Completes an abandoned request that answered late. Decrements the in-flight count
 	 * and advances the epoch so any request already in flight beside it cannot clear `inDoubt`.
 	 */
-	finishLate(id: string): void {
-		const current = this.counts.get(id) ?? 0;
+	finishLate(id: string, calendarUrl = ''): void {
+		const k = this.key(calendarUrl, id);
+		const current = this.counts.get(k) ?? 0;
 		const next = Math.max(0, current - 1);
 		if (next === 0) {
-			this.counts.delete(id);
-			this.epochs.delete(id);
+			this.counts.delete(k);
+			this.epochs.delete(k);
 		} else {
-			this.counts.set(id, next);
-			this.epochs.set(id, (this.epochs.get(id) ?? 0) + 1);
+			this.counts.set(k, next);
+			this.epochs.set(k, (this.epochs.get(k) ?? 0) + 1);
 		}
-		const pending = this.timedOut.get(id);
+		const pending = this.timedOut.get(k);
 		if (pending) {
-			if (pending.count <= 1) this.timedOut.delete(id);
+			if (pending.count <= 1) this.timedOut.delete(k);
 			else pending.count--;
 		}
 	}
 
-	isInFlight(id: string): boolean {
-		return (this.counts.get(id) ?? 0) > 0;
+	isInFlight(id: string, calendarUrl = ''): boolean {
+		return (this.counts.get(this.key(calendarUrl, id)) ?? 0) > 0;
+	}
+
+	hasTimedOut(calendarUrl: string): boolean {
+		for (const entry of this.timedOut.values()) {
+			if (entry.calendarUrl === calendarUrl) return true;
+		}
+		return false;
+	}
+
+	getTimedOut(calendarUrl: string): LateReplyEvent[] {
+		const result: LateReplyEvent[] = [];
+		for (const entry of this.timedOut.values()) {
+			if (entry.calendarUrl === calendarUrl) {
+				result.push({
+					path: entry.event.path,
+					id: entry.event.id,
+					snapshot: entry.event.snapshot ? { ...entry.event.snapshot } : null,
+				});
+			}
+		}
+		return result;
 	}
 
 	/**
@@ -109,7 +138,7 @@ export class InFlightTracker {
 		let needsFullReconcile = false;
 		for (const entries of Object.values(record)) {
 			for (const [id, ev] of Object.entries(entries)) {
-				if (this.isInFlight(id)) {
+				if (this.isInFlight(id, calendarUrl)) {
 					ev.inDoubt = true;
 					delete ev.refused;
 				}
@@ -157,7 +186,7 @@ export async function executeCalendarOps(ctx: ExecuteOpsContext): Promise<boolea
 		const id = op.kind === 'delete' ? op.id : op.event.id;
 		const path = fileMap.get(id);
 		const fileRec = path ? (record[path] ??= {}) : null;
-		const epoch = inFlight.begin(id);
+		const epoch = inFlight.begin(id, calendarUrl);
 		let snapshot: RecordedEvent | null = null;
 
 		if (fileRec) {
@@ -166,7 +195,7 @@ export async function executeCalendarOps(ctx: ExecuteOpsContext): Promise<boolea
 				: toRecordedEvent(op.event, { inDoubt: true });
 			fileRec[id] = snapshot;
 			if (!saveCalendarRecord(app, record)) {
-				inFlight.finish(id, epoch);
+				inFlight.finish(id, epoch, calendarUrl);
 				ctx.onWriteAheadFailure();
 				return true;
 			}
@@ -177,7 +206,7 @@ export async function executeCalendarOps(ctx: ExecuteOpsContext): Promise<boolea
 			else if (op.kind === 'update') await provider.updateEvent(calendarUrl, op.event, { forceDefaultHour });
 			else await provider.deleteEvent(calendarUrl, op.id);
 
-			const settled = inFlight.finish(id, epoch);
+			const settled = inFlight.finish(id, epoch, calendarUrl);
 			if (isAborted()) return true;
 			if (settled && fileRec) {
 				if (op.kind === 'delete') delete fileRec[id];
@@ -191,14 +220,14 @@ export async function executeCalendarOps(ctx: ExecuteOpsContext): Promise<boolea
 				const pendingEvent: LateReplyEvent = { path, id, snapshot: snapshot ? { ...snapshot } : null };
 				inFlight.markTimedOut(calendarUrl, pendingEvent);
 				void err.settled.then(() => {
-					inFlight.finishLate(id);
+					inFlight.finishLate(id, calendarUrl);
 					ctx.onLateReply?.(pendingEvent);
 				}).catch(() => undefined);
 				if (isAborted()) return true;
 				ctx.onError(err);
 				return true;
 			}
-			const settled = inFlight.finish(id, epoch);
+			const settled = inFlight.finish(id, epoch, calendarUrl);
 			if (isAborted()) return true;
 			if (err instanceof CalendarRequestError && err.kind === 'event-refused') {
 				if (!settled) {

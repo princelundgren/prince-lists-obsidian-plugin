@@ -7,6 +7,7 @@ import type { DesiredEvent } from '../../src/core/calendar-items';
 import { CalendarRequestError, type CalendarProvider } from '../../src/obsidian/calendar-provider';
 import { loadCalendarRecord, saveCalendarRecord, setCalendarEnabled, setChosenCalendar } from '../../src/obsidian/calendar-store';
 import { CalendarSyncEngine } from '../../src/obsidian/calendar-sync';
+import { InFlightTracker } from '../../src/obsidian/calendar-sync-ops';
 
 vi.mock('obsidian', () => ({
 	Notice: vi.fn(),
@@ -245,5 +246,90 @@ describe('CalendarSyncEngine reconciliation and lifecycle with late replies', ()
 		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0]?.inDoubt).toBeUndefined();
 		expect(vi.getTimerCount()).toBe(0);
 		h.engine.dispose();
+	});
+
+	test('sendAllAgain deletes restored in-doubt ticked event cleanly via fileMap when late create already settled', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Ghost ⏳ 2026-12-05'));
+		const lateCreate = deferred<void>();
+		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
+		await h.engine.syncFile('Lists/Home.md');
+		const id = Object.keys(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0] as string;
+
+		const listGate = deferred<void>();
+		const origList = h.provider.listEvents.bind(h.provider);
+		h.provider.listEvents = async (url: string) => {
+			await listGate.promise;
+			return origList(url);
+		};
+		h.files.set('Lists/Home.md', listText('- [x] Ghost ⏳ 2026-12-05'));
+		h.events.set(id, { id, summary: 'Ghost', day: '2026-12-05', time: '09:00', atDefaultHour: true, description: '', pastDays: -1 });
+		const reconcile = h.engine.sendAllAgain();
+		await vi.advanceTimersByTimeAsync(0);
+
+		lateCreate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		listGate.resolve();
+		await reconcile;
+
+		expect(h.events.has(id)).toBe(false);
+		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']).toEqual({});
+		expect(vi.getTimerCount()).toBe(0);
+		h.engine.dispose();
+	});
+
+	test('standalone inspectFirstSignIn then applyFirstSignIn preserves timed-out event that settled between steps', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Ghost ⏳ 2026-12-05'));
+		const lateCreate = deferred<void>();
+		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
+		await h.engine.syncFile('Lists/Home.md');
+		const id = Object.keys(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0] as string;
+
+		h.files.set('Lists/Home.md', listText('- [x] Ghost ⏳ 2026-12-05'));
+		const inspection = await h.engine.inspectFirstSignIn();
+		lateCreate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		await h.engine.applyFirstSignIn('send', inspection);
+
+		expect(loadCalendarRecord(h.app)?.['Lists/Home.md']?.[id]?.inDoubt).toBe(true);
+		expect(vi.getTimerCount()).toBe(1);
+		h.engine.dispose();
+	});
+
+	test('failed turnOff(true) re-arms retry timer when retry was pending before turnOff', async () => {
+		const h = await createHarness();
+		h.files.set('Lists/Home.md', listText('- [ ] Item ⏳ 2026-12-05'));
+		const lateCreate = deferred<void>();
+		h.provider.createEvent = async () => { throw timeoutError(lateCreate.promise); };
+		await h.engine.syncFile('Lists/Home.md');
+		lateCreate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(vi.getTimerCount()).toBe(1);
+
+		h.provider.deleteCalendar = async () => { throw new CalendarRequestError('transient', '500'); };
+		expect(await h.engine.turnOff(true)).toBe(false);
+		expect(vi.getTimerCount()).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(300_000);
+		expect(Object.values(loadCalendarRecord(h.app)?.['Lists/Home.md'] ?? {})[0]?.inDoubt).toBeUndefined();
+		expect(vi.getTimerCount()).toBe(0);
+		h.engine.dispose();
+	});
+
+	test('InFlightTracker isolates same event ID across different calendar URLs', () => {
+		const tracker = new InFlightTracker();
+		const id = `pl1-${'a'.repeat(64)}`;
+		const urlA = 'https://old.example.com/princelists-1/';
+		const urlB = 'https://new.example.com/princelists-1/';
+
+		tracker.begin(id, urlA);
+		tracker.markTimedOut(urlA, { path: 'Lists/Home.md', id, snapshot: null });
+		expect(tracker.isInFlight(id, urlA)).toBe(true);
+		expect(tracker.isInFlight(id, urlB)).toBe(false);
+
+		const epochB = tracker.begin(id, urlB);
+		tracker.finishLate(id, urlA);
+		expect(tracker.finish(id, epochB, urlB)).toBe(true);
 	});
 });
