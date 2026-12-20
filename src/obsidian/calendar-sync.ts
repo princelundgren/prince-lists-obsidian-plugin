@@ -262,7 +262,7 @@ export class CalendarSyncEngine {
 		const finishReconcile = (record: CalendarRecord, needsFullReconcile: boolean): true => {
 			const reconcileInvalidated = needsFullReconcile
 				|| (isActiveCalendar && this.fullReconcileEpoch !== startReconcileEpoch);
-			if (!reconcileInvalidated) this.pendingFullReconcile = false;
+			this.pendingFullReconcile = reconcileInvalidated;
 			if (hasAnyInDoubt(record) || reconcileInvalidated) {
 				if (isActiveCalendar && forceDefaultHour) this.pendingForceDefaultHour = true;
 				this.clearHaltForRetry();

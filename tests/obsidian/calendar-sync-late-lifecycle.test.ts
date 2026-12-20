@@ -188,13 +188,18 @@ describe('CalendarSyncEngine turnOff lifecycle and tracker isolation with late r
 	test.each(['sendAllAgain', 'applyFirstSignIn'] as const)('syncFile queued during a failed %s waits for retry backoff instead of draining immediately', async (entry) => {
 		const h = await createHarness();
 		const opGate = deferred<void>();
+		let failOnce = true;
 		if (entry === 'sendAllAgain') {
-			h.provider.listEvents = async () => { await opGate.promise; throw new CalendarRequestError('transient', '500'); };
+			const origList = h.provider.listEvents.bind(h.provider);
+			h.provider.listEvents = async (url: string) => {
+				if (failOnce) { failOnce = false; await opGate.promise; throw new CalendarRequestError('transient', '500'); }
+				return origList(url);
+			};
 		} else {
 			h.files.set('Lists/Home.md', listText('- [ ] Fail ⏳ 2026-12-05'));
 			const origCreate = h.provider.createEvent.bind(h.provider);
 			h.provider.createEvent = async (url: string, ev: DesiredEvent) => {
-				if (ev.summary === 'Fail') { await opGate.promise; throw new CalendarRequestError('transient', '500'); }
+				if (failOnce && ev.summary === 'Fail') { failOnce = false; await opGate.promise; throw new CalendarRequestError('transient', '500'); }
 				return origCreate(url, ev);
 			};
 		}
@@ -209,6 +214,39 @@ describe('CalendarSyncEngine turnOff lifecycle and tracker isolation with late r
 
 		expect(h.events.size).toBe(0);
 		expect(vi.getTimerCount()).toBe(1);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(h.events.size).toBe(entry === 'sendAllAgain' ? 1 : 2);
+		expect(vi.getTimerCount()).toBe(0);
+		h.engine.dispose();
+	});
+
+	test('applyFirstSignIn re-arms pendingFullReconcile when fullReconcileEpoch advanced after pauseAndDrain', async () => {
+		const h = await createHarness();
+		const orphanId = `pl1-${'c'.repeat(64)}`;
+		h.events.set(orphanId, { id: orphanId, summary: 'Orphan', day: '2026-12-05', time: '09:00', atDefaultHour: true, description: '', pastDays: 0 });
+		const lateOrphan = deferred<void>();
+		const origDelete = h.provider.deleteEvent.bind(h.provider);
+		let failOnce = true;
+		h.provider.deleteEvent = async (url: string, evId: string) => {
+			if (failOnce && evId === orphanId) { failOnce = false; throw timeoutError(lateOrphan.promise); }
+			return origDelete(url, evId);
+		};
+		await h.engine.sendAllAgain();
+		await h.engine.pauseAndDrain();
+
+		const inspection = await h.engine.inspectFirstSignIn();
+		lateOrphan.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		await h.engine.pauseAndDrain();
+
+		expect(await h.engine.applyFirstSignIn('keep', { ...inspection, pendingTimedOut: [] })).toBe(true);
+		expect(vi.getTimerCount()).toBe(1);
+
+		h.calls.length = 0;
+		await vi.advanceTimersByTimeAsync(900_000);
+		expect(h.calls).toContain('listEvents');
+		expect(h.events.has(orphanId)).toBe(false);
+		expect(vi.getTimerCount()).toBe(0);
 		h.engine.dispose();
 	});
 });
