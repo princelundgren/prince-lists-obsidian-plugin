@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
-import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { App, TFile } from 'obsidian';
-import type { ServerEventSummary } from '../../src/core/calendar-diff';
 import type { DesiredEvent } from '../../src/core/calendar-items';
 import { CalendarRequestError, type CalendarProvider } from '../../src/obsidian/calendar-provider';
-import { loadCalendarRecord, saveCalendarRecord, setCalendarEnabled, setChosenCalendar } from '../../src/obsidian/calendar-store';
-import { CalendarSyncEngine } from '../../src/obsidian/calendar-sync';
+import { loadCalendarRecord, saveCalendarRecord } from '../../src/obsidian/calendar-store';
 import { InFlightTracker } from '../../src/obsidian/calendar-sync-ops';
+import { createLateReplyHarness as createHarness, deferred, listText, timeoutError } from './calendar-sync-late-helpers';
 
 vi.mock('obsidian', () => ({
 	Notice: vi.fn(),
@@ -29,76 +26,6 @@ vi.mock('obsidian', () => ({
 	),
 	parseFrontMatterTags: () => [],
 }));
-
-const sha256 = async (input: string): Promise<string> => createHash('sha256').update(input, 'utf8').digest('hex');
-const listText = (...lines: string[]) => ['---', 'princelists: true', '---', ...lines].join('\n');
-
-function deferred<T = void>() {
-	let resolve!: (value: T | PromiseLike<T>) => void;
-	let reject!: (reason?: unknown) => void;
-	const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
-	return { promise, resolve, reject };
-}
-
-function timeoutError(pending: Promise<unknown>): CalendarRequestError {
-	return new CalendarRequestError('transient', 'Calendar request timed out.', undefined, undefined, pending.then(() => undefined, () => undefined));
-}
-
-async function createHarness() {
-	const { TFile: MockedTFile, getFrontMatterInfo, parseYaml } = await import('obsidian');
-	const files = new Map<string, string>();
-	const storage = new Map<string, unknown>();
-	const events = new Map<string, DesiredEvent>();
-	const calls: string[] = [];
-	const notices: string[] = [];
-
-	const provider: CalendarProvider = {
-		discover: vi.fn(async () => {}),
-		listPrinceListsCalendars: vi.fn(async () => []),
-		createCalendar: vi.fn(async () => ({ url: 'https://cal.example.com/princelists-1/', id: 'princelists-1', displayName: 'PL' })),
-		deleteCalendar: vi.fn(async () => {}),
-		calendarExists: vi.fn(async () => true),
-		listEvents: vi.fn(async (): Promise<ServerEventSummary[]> => {
-			calls.push('listEvents');
-			return [...events.values()].map((ev) => ({
-				id: ev.id, summary: ev.summary, day: ev.day, time: ev.time, description: ev.description, triggerSeconds: 0, hasAlarm: true,
-			}));
-		}),
-		createEvent: vi.fn(async (_url: string, ev: DesiredEvent) => { calls.push(`create:${ev.summary}`); events.set(ev.id, ev); }),
-		updateEvent: vi.fn(async (_url: string, ev: DesiredEvent) => { calls.push(`update:${ev.summary}`); events.set(ev.id, ev); }),
-		deleteEvent: vi.fn(async (_url: string, id: string) => { calls.push(`delete:${id}`); events.delete(id); }),
-	};
-
-	const makeFile = (path: string): TFile => new (MockedTFile as unknown as new (p: string) => TFile)(path);
-	const app = {
-		loadLocalStorage: (key: string) => storage.get(key) ?? null,
-		saveLocalStorage: (key: string, data: unknown) => {
-			if (data === null) storage.delete(key); else storage.set(key, structuredClone(data));
-		},
-		secretStorage: { getSecret: () => null, setSecret: () => {}, listSecrets: () => [] },
-		vault: {
-			getName: () => 'TestVault',
-			getAbstractFileByPath: (path: string) => (files.has(path) ? makeFile(path) : null),
-			getMarkdownFiles: () => [...files.keys()].map((p) => makeFile(p)),
-			cachedRead: async (file: TFile) => files.get(file.path) ?? '',
-		},
-		metadataCache: {
-			getFileCache: (file: TFile) => {
-				const info = getFrontMatterInfo(files.get(file.path) ?? '');
-				return info.exists ? { frontmatter: parseYaml(info.frontmatter) as Record<string, unknown> } : {};
-			},
-		},
-	} as unknown as App;
-
-	setCalendarEnabled(app, true);
-	setChosenCalendar(app, { url: 'https://cal.example.com/princelists-1/', id: 'princelists-1', name: 'PL' });
-	saveCalendarRecord(app, {});
-	const engine = new CalendarSyncEngine({
-		app, getDefaultHour: () => '09:00', createProvider: () => provider, notify: (msg) => notices.push(msg),
-		hash: sha256, now: () => new Date(2026, 11, 4, 10, 0),
-	});
-	return { app, files, events, calls, notices, provider, engine };
-}
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
