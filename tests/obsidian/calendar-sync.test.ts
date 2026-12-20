@@ -372,55 +372,50 @@ describe('CalendarSyncEngine', () => {
 	test('backs off 1m, 5m, 15m with Retry-After, one notice per outage, and dispose clears timers (edge 20)', async () => {
 		const h = await createHarness();
 		const outageNotice = "Couldn't reach the calendar server. Calendar sync will retry automatically.";
+		const expectRetryAt = async (delayMs: number, label: string): Promise<void> => {
+			h.provider.calls.length = 0;
+			await vi.advanceTimersByTimeAsync(delayMs - 1);
+			expect(h.provider.calls, `before ${label}`).toEqual([]);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(h.provider.calls, `at ${label}`).toEqual(['update:Retry me:normal']);
+		};
 		h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-05'));
 
 		try {
+			// Initial outage: 1m, 5m, 15m backoff with one notice for the whole outage
 			h.provider.nextError = new CalendarRequestError('transient', '500');
 			await h.engine.syncFile('Lists/Home.md');
 			expect(h.provider.calls).toEqual(['create:Retry me']);
 			expect(h.notices).toEqual([outageNotice]);
 
 			for (const delayMs of [60_000, 300_000, 900_000]) {
-				h.provider.calls.length = 0;
 				h.provider.nextError = new CalendarRequestError('transient', '500');
-				await vi.advanceTimersByTimeAsync(delayMs - 1);
-				expect(h.provider.calls, `before ${delayMs}ms`).toEqual([]);
-				await vi.advanceTimersByTimeAsync(1);
-				expect(h.provider.calls, `at ${delayMs}ms`).toEqual(['update:Retry me:normal']);
+				await expectRetryAt(delayMs, `${delayMs}ms`);
 				expect(h.notices, `after ${delayMs}ms failure`).toEqual([outageNotice]);
 			}
 
-			h.provider.calls.length = 0;
-			await vi.advanceTimersByTimeAsync(899_999);
-			expect(h.provider.calls).toEqual([]);
-			await vi.advanceTimersByTimeAsync(1);
-			expect(h.provider.calls).toEqual(['update:Retry me:normal']);
+			// Steady 15m cap, then recovery clears the pending timer
+			await expectRetryAt(900_000, '15m cap recovery');
 			expect(h.provider.events.size).toBe(1);
 			expect(h.notices).toEqual([outageNotice]);
 			expect(vi.getTimerCount()).toBe(0);
 
+			// Second outage after recovery: notice and backoff reset, Retry-After extends 1m to 120s, and a 30s Retry-After respects the 5m base floor
 			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-06'));
 			h.provider.nextError = new CalendarRequestError('rate-limited', '429', 120_000);
 			await h.engine.syncFile('Lists/Home.md');
 			expect(h.notices).toEqual([outageNotice, outageNotice]);
 
-			h.provider.calls.length = 0;
 			h.provider.nextError = new CalendarRequestError('rate-limited', '429', 30_000);
-			await vi.advanceTimersByTimeAsync(119_999);
-			expect(h.provider.calls).toEqual([]);
-			await vi.advanceTimersByTimeAsync(1);
-			expect(h.provider.calls).toEqual(['update:Retry me:normal']);
+			await expectRetryAt(120_000, '120s Retry-After');
 			expect(h.notices).toEqual([outageNotice, outageNotice]);
 
-			h.provider.calls.length = 0;
-			await vi.advanceTimersByTimeAsync(299_999);
-			expect(h.provider.calls).toEqual([]);
-			await vi.advanceTimersByTimeAsync(1);
-			expect(h.provider.calls).toEqual(['update:Retry me:normal']);
+			await expectRetryAt(300_000, '5m base floor over 30s Retry-After');
 			expect([...h.provider.events.values()][0]?.day).toBe('2026-12-06');
 			expect(h.notices).toEqual([outageNotice, outageNotice]);
 			expect(vi.getTimerCount()).toBe(0);
 
+			// Unload cancels any pending retry timer
 			h.files.set('Lists/Home.md', listText('- [ ] Retry me ⏳ 2026-12-07'));
 			h.provider.nextError = new CalendarRequestError('transient', '500');
 			await h.engine.syncFile('Lists/Home.md');
