@@ -145,8 +145,6 @@ These are wanted later, roughly in this order. The file format already leaves ro
 - **Importing from other todo apps.** Another app's lists could come in through its export or an
   integration; whether headings and notes survive is unverified.
 - **Moving old archived items** into an archive note.
-- **A command that inserts a list into a note,** instead of typing step two's `princelists` code
-  block.
 - **A "New list" button on Obsidian's New tab screen (owner, 2026-10-27).** It waits until
   Obsidian documents a route: there is no API for that screen, and adding a button there means
   changing Obsidian's own DOM. Until then, a list is created from the ribbon, the command palette

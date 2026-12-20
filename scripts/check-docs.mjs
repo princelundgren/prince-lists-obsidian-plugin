@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path/posix';
 import { parseArgs } from 'node:util';
 import { checkLinks, checkPullRequestBody, checkPullRequestTitle, checkRawLinks, checkReadmeParagraphs, checkText } from './docs-checks.mjs';
+import { checkThirdPartyNotices } from './docs-notices.mjs';
 
 const { values } = parseArgs({
 	options: { 'pr-title': { type: 'string' }, 'pr-body-file': { type: 'string' } },
@@ -26,6 +27,11 @@ const findings = [...texts].flatMap(([path, text]) => checkText(text, path));
 const fileSet = new Set(files);
 findings.push(...checkLinks(docs, fileSet), ...checkRawLinks(docs, fileSet));
 if (texts.has('README.md')) findings.push(...checkReadmeParagraphs(texts.get('README.md'), 'README.md'));
+if (fileSet.has('THIRD_PARTY_NOTICES') && fileSet.has('package-lock.json')) {
+	const notices = readFileSync(join(root, 'THIRD_PARTY_NOTICES'), 'utf8');
+	const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
+	findings.push(...checkThirdPartyNotices(notices, lock, 'THIRD_PARTY_NOTICES'));
+}
 findings.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
 const prText = [];
 if (values['pr-title'] !== undefined) {
