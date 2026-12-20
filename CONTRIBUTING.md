@@ -46,8 +46,8 @@ request that breaks one won't be merged; to change a rule, open an issue first.
   it to a file and run `node scripts/check-docs.mjs --pr-title="<title>" --pr-body-file <file>`.
 - **Your commits don't need to be signed.** The maintainer squash-merges pull requests, and GitHub
   signs the merged commit.
-- **Claude and Gemini give pull requests from branches in this repository automated reviews.** They
-  comment, but don't approve or merge. Pull requests from forks are reviewed by the maintainer.
+- **Gemini gives pull requests from branches in this repository an automated review.** It comments,
+  but doesn't approve or merge. Pull requests from forks are reviewed by the maintainer.
 
 ### Development setup
 
