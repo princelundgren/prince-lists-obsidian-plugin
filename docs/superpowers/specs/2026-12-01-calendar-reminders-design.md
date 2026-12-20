@@ -496,9 +496,9 @@ the file asks for what the record holds, the check sends nothing.
   app, or on a device whose lists are the only up-to-date copy. The action waits for a running
   check, reads the whole calendar in one `calendar-query` `REPORT`, sends only the events whose
   PrinceLists parts differ from what this device's lists ask for, deletes every `pl1-` event they
-  don't ask for, and sets the record to what the lists ask for **(call)**. It runs immediately with
-  no confirmation modal (see "The calendar"). The command is hidden from the command palette while
-  Calendar sync is off.
+  don't ask for, and sets the record to what the lists ask for. It runs immediately with no
+  confirmation modal **(owner, 2026-12-08)** (see "The calendar"). The command is hidden from the
+  command palette while Calendar sync is off.
 
 | What changed | What notices it | What it checks |
 |---|---|---|
