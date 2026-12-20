@@ -87,8 +87,14 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 		const previousCalendarUrl = getChosenCalendar(app)?.url ?? null;
 		const switchingGoogleCalendar = providerPreset === 'google' && previousCalendarUrl !== null && previousCalendarUrl !== chosenCalendar.url;
 		const previousTimeZone = switchingGoogleCalendar ? getCalendarTimeZone(app) : null;
-		await syncEngine.pauseAndDrain();
-		if (syncEngine.isAborted(startEpoch)) return false;
+		const savedPending = await syncEngine.pauseAndDrain();
+		if (syncEngine.isAborted(startEpoch)) {
+			await syncEngine.waitForTurnOff();
+			if (wasEnabled && isCalendarEnabled(app)) {
+				syncEngine.restorePending(savedPending);
+			}
+			return false;
+		}
 		const previousRecord = cloneCalendarRecord(loadCalendarRecord(app));
 		if (switchingGoogleCalendar) {
 			// Clear the cached timezone after draining the old sync run and before applyFirstSignIn.
@@ -97,7 +103,7 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 		syncEngine.resetHalt();
 		const rollback = async (): Promise<void> => {
 			await syncEngine.waitForTurnOff();
-			await syncEngine.pauseAndDrain();
+			const rollbackPending = await syncEngine.pauseAndDrain();
 			const stillEnabled = isCalendarEnabled(app);
 			if (wasEnabled && !stillEnabled) {
 				options.onRollback?.();
@@ -107,7 +113,14 @@ export async function connectCalendarProvider(options: ConnectProviderOptions): 
 			if (switchingGoogleCalendar) setCalendarTimeZone(app, stillEnabled ? previousTimeZone : null);
 			options.onRollback?.();
 			syncEngine.resetHalt();
-			if (stillEnabled) void syncEngine.syncAll();
+			if (stillEnabled) {
+				const aborted = syncEngine.isAborted(startEpoch);
+				syncEngine.restorePending({
+					fullReconcile: savedPending.fullReconcile || (aborted && rollbackPending.fullReconcile),
+					forceDefaultHour: savedPending.forceDefaultHour || (aborted && rollbackPending.forceDefaultHour),
+				});
+				void syncEngine.syncAll();
+			}
 		};
 		let applied = false;
 		options.onPhase?.('syncing');

@@ -1401,6 +1401,99 @@ describe('CalendarSyncEngine', () => {
 			expect(await cb).toBe(false);
 			expect(phases).toEqual(['connecting']);
 		});
+
+		test('concurrent turnOff calls coalesce onto the active disconnect promise', async () => {
+			const onTurnOff = vi.fn();
+			const h = await createHarness({ onTurnOff });
+			const delGate = pauseFirst(h.provider.deleteCalendar.bind(h.provider));
+			h.provider.deleteCalendar = delGate.wrapped;
+
+			let waitDone = false;
+			const firstOff = h.engine.turnOff(true);
+			await vi.advanceTimersByTimeAsync(0);
+			const secondOff = h.engine.turnOff(false);
+			const waitPromise = h.engine.waitForTurnOff().then(() => { waitDone = true; });
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(secondOff).toBe(firstOff);
+			expect(waitDone).toBe(false);
+			expect(h.engine.isAborted()).toBe(true);
+
+			delGate.release();
+			const [ok1, ok2] = await Promise.all([firstOff, secondOff]);
+			await waitPromise;
+			expect(ok1).toBe(true);
+			expect(ok2).toBe(true);
+			expect(waitDone).toBe(true);
+			expect(h.provider.calls).toEqual(['deleteCalendar']);
+			expect(onTurnOff).toHaveBeenCalledTimes(1);
+		});
+
+		test('failed turnOff(true) racing connectCalendarProvider pauseAndDrain or active-calendar rollback preserves pending flags', async () => {
+			// 1. Pre-apply pauseAndDrain bailout preserves pendingForceDefaultHour when turnOff(true) fails.
+			const hHour = await createHarness();
+			hHour.files.set('Lists/Home.md', listText('- [ ] First ⏳ 2026-12-05', '- [ ] Second ⏳ 2026-12-06'));
+			await hHour.engine.syncAll();
+			hHour.provider.calls.length = 0;
+			hHour.defaultHour = '08:00';
+			hHour.provider.failDeleteCalendar = true;
+			const updateGate = pauseFirst(hHour.provider.updateEvent.bind(hHour.provider));
+			hHour.provider.updateEvent = updateGate.wrapped;
+			const candidateProvider: CalendarProvider = {
+				discover: vi.fn(async () => {}),
+				listPrinceListsCalendars: vi.fn(async () => [
+					{ url: 'https://cal2.example.com/princelists-2/', id: 'princelists-2', displayName: 'PL 2' },
+				]),
+				createCalendar: vi.fn(), deleteCalendar: vi.fn(), calendarExists: vi.fn(async () => true),
+				listEvents: vi.fn(async () => []), createEvent: vi.fn(), updateEvent: vi.fn(), deleteEvent: vi.fn(),
+			};
+
+			const forceSync = hHour.engine.syncAll({ forceDefaultHour: true });
+			await vi.advanceTimersByTimeAsync(0);
+			const connectA = connectCalendarProvider({
+				app: hHour.app, syncEngine: hHour.engine, provider: candidateProvider, providerPreset: 'fastmail', notify: () => {},
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			const offA = hHour.engine.turnOff(true);
+			await vi.advanceTimersByTimeAsync(0);
+			updateGate.release();
+			const [, connectedA, turnedOffA] = await Promise.all([forceSync, connectA, offA]);
+			expect(connectedA).toBe(false);
+			expect(turnedOffA).toBe(false);
+
+			hHour.provider.calls.length = 0;
+			await hHour.engine.syncAll();
+			expect(hHour.provider.calls).toEqual(['update:First:force', 'update:Second:force']);
+
+			// 2. Rollback after failed turnOff(true) mid-applyFirstSignIn on the active calendar preserves pendingFullReconcile.
+			const hOrphan = await createHarness();
+			const orphanId = `pl1-${'b'.repeat(64)}`;
+			hOrphan.files.set('Lists/Home.md', listText('- [ ] Keep me ⏳ 2026-12-05'));
+			hOrphan.provider.events.set(orphanId, {
+				id: orphanId, summary: 'Orphan', day: '2026-12-06', time: '09:00',
+				atDefaultHour: true, description: '', pastDays: -2,
+			});
+			hOrphan.provider.failDeleteCalendar = true;
+			const createGate = pauseFirst(hOrphan.provider.createEvent.bind(hOrphan.provider));
+			hOrphan.provider.createEvent = createGate.wrapped;
+			const activeCal = getChosenCalendar(hOrphan.app)!;
+			hOrphan.provider.listPrinceListsCalendars = vi.fn(async () => [
+				{ url: activeCal.url, id: activeCal.id, displayName: activeCal.name },
+			]);
+
+			const connectB = connectCalendarProvider({
+				app: hOrphan.app, syncEngine: hOrphan.engine, provider: hOrphan.provider, providerPreset: 'fastmail', notify: () => {},
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			const offB = hOrphan.engine.turnOff(true);
+			await vi.advanceTimersByTimeAsync(0);
+			createGate.release();
+			const [connectedB, turnedOffB] = await Promise.all([connectB, offB]);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(connectedB).toBe(false);
+			expect(turnedOffB).toBe(false);
+			expect(hOrphan.provider.events.has(orphanId)).toBe(false);
+		});
 	});
 
 	test('failed switch rollback restores previous calendar record and avoids spurious calls or stale retry', async () => {

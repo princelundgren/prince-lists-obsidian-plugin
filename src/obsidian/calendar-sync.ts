@@ -24,6 +24,11 @@ import {
 
 const RETRY_DELAYS_MS = [60_000, 300_000, 900_000] as const;
 
+export interface PendingSyncFlags {
+	fullReconcile: boolean;
+	forceDefaultHour: boolean;
+}
+
 export interface FirstSignInInspection {
 	ops: SyncOp[];
 	desiredByFile: Map<string, DesiredEvent[]>;
@@ -89,8 +94,15 @@ export class CalendarSyncEngine {
 	}
 
 	/** Clears queued work and waits for any in-flight sync run to finish. */
-	async pauseAndDrain(): Promise<void> {
-		await this.drainAndCollectPending();
+	pauseAndDrain(): Promise<PendingSyncFlags> {
+		return this.drainAndCollectPending();
+	}
+
+	/** Restores preserved full-reconcile or default-hour flags after a failed turnOff or switch rollback. */
+	restorePending(saved: PendingSyncFlags): void {
+		if (this.disposed) return;
+		if (saved.fullReconcile) this.pendingFullReconcile = true;
+		if (saved.forceDefaultHour) this.pendingForceDefaultHour = true;
 	}
 
 	/** Waits for any in-flight `turnOff` call to settle. */
@@ -100,7 +112,7 @@ export class CalendarSyncEngine {
 		}
 	}
 
-	private async drainAndCollectPending(): Promise<{ fullReconcile: boolean; forceDefaultHour: boolean }> {
+	private async drainAndCollectPending(): Promise<PendingSyncFlags> {
 		let fullReconcile = false;
 		let forceDefaultHour = false;
 		const clearQueued = (): void => {
@@ -310,6 +322,7 @@ export class CalendarSyncEngine {
 
 	turnOff(deleteCalendar: boolean): Promise<boolean> {
 		if (this.disposed) return Promise.resolve(false);
+		if (this.activeTurnOff) return this.activeTurnOff;
 		const run = this.runTurnOff(deleteCalendar);
 		const tracked = run.finally(() => {
 			if (this.activeTurnOff === tracked) this.activeTurnOff = null;
@@ -323,25 +336,20 @@ export class CalendarSyncEngine {
 		this.turningOff = true;
 		try {
 			const saved = await this.drainAndCollectPending();
-			const restorePending = (): void => {
-				if (this.disposed) return;
-				if (saved.fullReconcile) this.pendingFullReconcile = true;
-				if (saved.forceDefaultHour) this.pendingForceDefaultHour = true;
-			};
 			if (this.disposed) return false;
 			const calendar = getChosenCalendar(this.app);
 			const activeProvider = getCalendarProvider(this.app);
 			if (deleteCalendar && calendar) {
 				const provider = this.createProvider();
 				if (!provider) {
-					restorePending();
+					this.restorePending(saved);
 					this.notify("Couldn't delete the calendar because sign-in details are missing.");
 					return false;
 				}
 				try {
 					await provider.deleteCalendar(calendar.url);
 				} catch {
-					restorePending();
+					this.restorePending(saved);
 					if (!this.disposed) {
 						this.notify("Couldn't delete the calendar. Calendar sync stays on so you can try again.");
 					}
