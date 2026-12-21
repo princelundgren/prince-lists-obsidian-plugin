@@ -27,7 +27,7 @@ export interface RunEdit {
 	delta: number;
 	/**
 	 * A `change` keeps the line at `start`, such as the item being typed in; an `insert` puts new
-	 * lines before it; a `delete` removes it.
+	 * lines before it; a `delete` removes the run of lines from `start`.
 	 */
 	kind: 'change' | 'insert' | 'delete';
 	/**
@@ -67,7 +67,7 @@ export function followLine(line: number, edit: OwnEdit): number | null {
 	if (edit.kind === 'move') return edit.moved[line] ?? null;
 	if (line < edit.start) return line;
 	if (line === edit.start && edit.kind === 'change') return line;
-	if (line === edit.start && edit.kind === 'delete') return null;
+	if (edit.kind === 'delete' && (line === edit.start || line < edit.start - edit.delta)) return null;
 	return line + edit.delta;
 }
 
