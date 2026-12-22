@@ -17,3 +17,6 @@ export const DUPLICATE_ICON = 'copy-plus';
 export const MOVE_HEADING_ICON = 'list-end';
 export const MOVE_LIST_ICON = 'folder-input';
 export const SHARE_ICON = 'share-2';
+
+export const VIEW_TYPE_LISTS = 'princelists-lists';
+export const LISTS_ICON = 'layout-list';

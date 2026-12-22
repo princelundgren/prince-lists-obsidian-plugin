@@ -461,6 +461,50 @@ textarea.princelists-heading-field {
 	border-radius: var(--radius-s);
 }
 
+/* The Lists tab: one button for each list. */
+.princelists-lists-names {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.princelists-lists button.princelists-list-name {
+	display: block;
+	width: 100%;
+	height: auto;
+	padding: var(--size-4-1) var(--size-4-2);
+	overflow-wrap: anywhere;
+	white-space: normal;
+	text-align: start;
+	color: var(--nav-item-color);
+	background-color: transparent;
+	border-radius: var(--radius-s);
+}
+
+.princelists-lists button.princelists-list-name:not(:focus-visible) {
+	box-shadow: none;
+}
+
+.princelists-lists button.princelists-list-name[aria-current] {
+	color: var(--nav-item-color-active);
+	background-color: var(--nav-item-background-active);
+}
+
+@media (hover: hover) {
+	.princelists-lists button.princelists-list-name:hover {
+		color: var(--nav-item-color-hover);
+		background-color: var(--nav-item-background-hover);
+	}
+}
+
+.princelists-lists.princelists-is-mobile button.princelists-list-name {
+	min-height: 44px;
+}
+
+.princelists-lists-empty {
+	color: var(--text-muted);
+}
+
 /* Landing-slot highlight shown in the opened gap during a live drag. */
 .princelists-drop-slot {
 	position: absolute;
