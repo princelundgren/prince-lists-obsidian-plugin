@@ -29,7 +29,7 @@ const {
 	NOTES_PICTURE_ZOOM_CLASS,
 	PictureWidget,
 } = await import('../../src/view/notes-widgets');
-const { handlePictureClick, handlePictureMouseDown, handlePicturePointerDown, pictureControlsLifecycle } = await import(
+const { deselectsPicture, handlePictureClick, handlePictureMouseDown, handlePicturePointerDown, pictureControlsLifecycle } = await import(
 	'../../src/view/notes-picture-controls'
 );
 
@@ -146,8 +146,11 @@ describe('notes-picture-controls', () => {
 		expect(el.hasClass(NOTES_PICTURE_SELECTED_CLASS)).toBe(true);
 
 		const outside = document.body.createDiv();
-		outside.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+		const press = new MouseEvent('pointerdown', { bubbles: true, cancelable: true }) as PointerEvent;
+		expect(deselectsPicture(press)).toBe(false);
+		outside.dispatchEvent(press);
 		expect(el.hasClass(NOTES_PICTURE_SELECTED_CLASS)).toBe(false);
+		expect(deselectsPicture(press)).toBe(true);
 
 		const removeSpy = vi.spyOn(document, 'removeEventListener');
 		handlePictureClick(view, click, editor);

@@ -15,7 +15,7 @@ import { paintFind } from './list-find';
 import { buildListTags, LIST_TAG_BUTTON_CLASS, LIST_TAGS_CLASS } from './list-tags';
 import { addSortToggle } from './list-sort';
 import type { PrinceListView } from './list-view';
-import { drawnRows, END_CLASS, OPEN_AS_MARKDOWN_CLASS, renderList, type CardPlace, type FieldPlace } from './render-list';
+import { drawnRows, EMPTY_HINT_CLASS, END_CLASS, OPEN_AS_MARKDOWN_CLASS, renderList, type CardPlace, type FieldPlace } from './render-list';
 import { drawSelection, focusList } from './select';
 import { buildTagStrip, clampTagStripInView, showsTagStrip } from './tag-strip';
 import { dropTextEditor, placeTextEditor } from './text-editor';
@@ -73,7 +73,7 @@ export function redraw(view: PrinceListView, focusing: Element | null): void {
 		const skip = view.editing.listNoteRange() ?? view.editing.textRange();
 		const listDrawn = renderList(view, fresh, lines, model, card, view.blocks, skip, field, drawn);
 		view.rowsHeldBack = listDrawn.heldBack;
-		if (isEmpty) fresh.createDiv({ cls: 'princelists-empty-hint', text: emptyHint(ADD_KEY_NAME, showsAddButton(view)) });
+		if (isEmpty) fresh.createDiv({ cls: EMPTY_HINT_CLASS, text: emptyHint(ADD_KEY_NAME, showsAddButton(view)) });
 		if (listDrawn.foundNothing) fresh.createDiv({ cls: NO_MATCH_CLASS, text: NO_MATCH_HINT });
 		// Room to scroll the last row clear of the floating "+".
 		fresh.createDiv({ cls: END_CLASS });
