@@ -53,6 +53,7 @@ import { registerListEvents } from './list-events';
 import { paintRendered } from './list-find';
 import { outsideChange } from './list-follow';
 import { addListPaneItems } from './list-pane-menu';
+import { onMenuHide } from './menu-anchor';
 import { redraw } from './redraw';
 import { listNoteSource, type NotesSource } from './notes-source';
 import { rowFilter } from './render-list';
@@ -148,6 +149,8 @@ export class PrinceListView extends TextFileView implements FilterHost, CardHost
 	swallowNextClick = false;
 	/** The menu the view showed last, while it shows (spec, "Selecting and adding"). */
 	shownMenu: Menu | null = null;
+	/** The pane's or tab's own menu, which Obsidian shows, while it shows. */
+	paneMenu: Menu | null = null;
 	openModals = 0;
 	readonly activeModals = new Set<Modal>();
 	// The list scrolls here, not in contentEl, so nothing relies on Obsidian's stylesheet scrolling
@@ -321,6 +324,10 @@ export class PrinceListView extends TextFileView implements FilterHost, CardHost
 
 	onPaneMenu(menu: Menu, source: string): void {
 		super.onPaneMenu(menu, source);
+		this.paneMenu = menu;
+		onMenuHide(menu, () => {
+			if (this.paneMenu === menu) this.paneMenu = null;
+		});
 		addListPaneItems(this, menu);
 	}
 

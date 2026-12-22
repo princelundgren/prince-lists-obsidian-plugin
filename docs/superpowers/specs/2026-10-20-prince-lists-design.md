@@ -718,7 +718,8 @@ back only what was typed and leaves the empty line, which can be deleted like an
 
 - **Selecting (call):** clicking an item, anywhere except its checkbox, the zone beside it
   ("Ticking") or a link in its title, opens its card and makes it the anchor. Clicking empty space
-  closes the card and clears the anchor. While selecting, a tap on an item selects it instead of
+  closes the card and clears the anchor; with nothing to close, below the last row on desktop, it adds
+  an item (below). While selecting, a tap on an item selects it instead of
   opening its card, and on desktop a plain click ends selecting and opens it; a click or a tap on
   empty space ends selecting, while no card is open **(owner, 2026-11-17)** ([selecting several
   rows](2026-11-07-select-several-design.md), "What the selection is").
@@ -809,6 +810,17 @@ back only what was typed and leaves the empty line, which can be deleted like an
     and phones), and exposes menu roles with ArrowUp/ArrowDown on a focused "+" to open the stack,
     ArrowUp/ArrowDown/Home/End navigation inside it, and Escape focus restoration for keyboard and
     screen reader users.
+- **On desktop, a click on the empty space below the last row adds an item (owner, 2026-12-22,
+  #812)** at the end of the last section, as New item in the background's menu does there, and
+  opens its card with the cursor in its title. An item left empty goes when its card is closed in
+  the view; closing the list or switching files keeps it, as for any new item. In an empty list, the
+  hint's area counts as that space.
+  - A click that closes a card, a text's editor, a menu or a popover, takes focus from a text field
+    or ends selecting only does that, and one in a pane that isn't active only makes it active
+    **(call)**.
+  - The space beside and between rows adds nothing, so a near miss on a row doesn't either **(call)**.
+  - Not on mobile, where a tap on empty space is how a card or the keyboard is put away **(call)**. A
+    list inside another note keeps its own New item button.
 - **Where a new item goes (call):** directly below the selected item. When nothing is selected, it
   becomes the first item of the list, before the first heading. On mobile, where "+" shows only
   while no card is open, nothing is selected when it's tapped, so it always adds the first item; a

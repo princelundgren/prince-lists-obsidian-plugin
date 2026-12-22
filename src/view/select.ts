@@ -257,7 +257,7 @@ function selectableRowAt(view: SelectionHost, target: HTMLElement): HTMLElement 
 	return ownClosest(view.selectionRowsEl, target, ROW_SELECTOR);
 }
 
-function isEmptySpace(view: SelectionHost, target: HTMLElement): boolean {
+export function isEmptySpace(view: SelectionHost, target: HTMLElement): boolean {
 	return (
 		target === view.selectionRowsEl ||
 		target === view.selectionFocusEl ||

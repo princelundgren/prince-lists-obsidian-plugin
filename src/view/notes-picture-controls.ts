@@ -21,6 +21,12 @@ const DRAG_THRESHOLD = 3;
 
 const outsideDeselectors = new WeakMap<EditorView, () => void>();
 const activeDrags = new WeakMap<EditorView, () => void>();
+const deselectingPresses = new WeakSet<Event>();
+
+/** Whether `press`, a `pointerdown`, took the selected outline off a picture by landing outside its editor. */
+export function deselectsPicture(press: PointerEvent): boolean {
+	return deselectingPresses.has(press);
+}
 
 /** CodeMirror extension that tears down picture document/window listeners when the editor is destroyed. */
 export function pictureControlsLifecycle(): ViewPlugin<{ destroy(): void }> {
@@ -199,8 +205,13 @@ function selectPicture(editor: EditorView, picture: HTMLElement): void {
 	if (outsideDeselectors.has(editor)) return;
 	const doc = editor.dom.doc;
 	const onOutside = (evt: PointerEvent): void => {
+		if (!editor.contentDOM.isConnected) {
+			clearSelectedPictures(editor);
+			return;
+		}
 		const target = targetOf(evt);
-		if (!editor.contentDOM.isConnected || !target || !editor.contentDOM.contains(target)) {
+		if (!target || !editor.contentDOM.contains(target)) {
+			deselectingPresses.add(evt);
 			clearSelectedPictures(editor);
 		}
 	};
