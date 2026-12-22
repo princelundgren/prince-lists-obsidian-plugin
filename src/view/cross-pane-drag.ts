@@ -8,7 +8,7 @@ import {
 	type InsertShuffleSession,
 	type MeasuredBox,
 } from './drag-shuffle-dom';
-import { FILES_ROW_TARGET_CLASS, filesHitAt, isVisibleFilesTarget, type FilesRow, type FilesTarget } from './files-drop';
+import { filesHitAt, highlightFilesRow, isVisibleFilesTarget, type FilesRow, type FilesTarget } from './files-drop';
 import { shownRows } from './move';
 import { GALLERY_TILE_CLASS } from './gallery-tile';
 import { LINE_ATTR } from './render-list';
@@ -144,10 +144,7 @@ export function createCrossPaneSession(
 	};
 
 	const setFilesRow = (next: FilesRow | null): void => {
-		if (filesRow?.el !== next?.el) {
-			filesRow?.el.removeClass(FILES_ROW_TARGET_CLASS);
-			next?.el.addClass(FILES_ROW_TARGET_CLASS);
-		}
+		highlightFilesRow(filesRow, next);
 		filesRow = next;
 	};
 

@@ -39,6 +39,13 @@ export function filesHitAt(targets: readonly FilesTarget[], doc: Document, x: nu
 	return target ? { row: filesRowFrom(target, top) } : null;
 }
 
+/** Moves the highlight from `previous` to `next`, touching neither when they are the same row. */
+export function highlightFilesRow(previous: FilesRow | null, next: FilesRow | null): void {
+	if (previous?.el === next?.el) return;
+	previous?.el.removeClass(FILES_ROW_TARGET_CLASS);
+	next?.el.addClass(FILES_ROW_TARGET_CLASS);
+}
+
 function filesRowFrom(target: FilesTarget, top: Element | null): FilesRow | null {
 	const el = top?.closest<HTMLElement>(`[${FILE_PATH_ATTR}]`);
 	const path = el?.getAttribute(FILE_PATH_ATTR);
