@@ -214,9 +214,12 @@ test('the second click adds in a pane Obsidian sent no activation for', () => {
 	expect(addItem).toHaveBeenCalledOnce();
 });
 
-test('a right-click that does not activate the pane leaves the next click to do so', () => {
+test.each([
+	['a right-click', { button: 2 }, true],
+	['a second finger or pen', {}, false],
+])('%s that does not activate the pane leaves the next click to do so', (_name, init, isPrimary) => {
 	const { listScrollEl } = setUp(LIST, false);
-	click(listScrollEl, END_TOP + 50, { button: 2 });
+	send(listScrollEl, 'pointerdown', END_TOP + 50, init, isPrimary);
 	click(listScrollEl);
 	expect(addItem).not.toHaveBeenCalled();
 });
