@@ -150,4 +150,11 @@ describe('listCrossPaneHost', () => {
 		expect(forgetCardItem).toHaveBeenCalledTimes(1);
 		expect(moveItemsToListAt.mock.calls).toEqual([[view, { path: 'Dest.md' }, 'first', [3, 4], { clearSelection: true }]]);
 	});
+
+	test('filesTargets offers nothing when the view has no file', () => {
+		const getLeavesOfType = () => [{ isDeferred: false, view: { containerEl: document.createElement('div') } }];
+		const view = { file: null, app: { workspace: { getLeavesOfType } } } as unknown as PrinceListView;
+
+		expect(listCrossPaneHost(view, vi.fn()).filesTargets()).toEqual([]);
+	});
 });

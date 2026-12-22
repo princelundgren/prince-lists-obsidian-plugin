@@ -26,16 +26,21 @@ export function isVisibleFilesTarget(target: FilesTarget, sourceWin: Window): bo
 	return target.containerEl.win === sourceWin && rect.width > 0 && rect.height > 0;
 }
 
-/** The panel at `(x, y)`, with nothing over it. */
-export function filesTargetAt(targets: readonly FilesTarget[], doc: Document, x: number, y: number): FilesTarget | null {
-	if (targets.length === 0) return null;
-	const top = doc.elementFromPoint(x, y);
-	return targets.find((target) => target.containerEl.contains(top)) ?? null;
+/** What the pointer is over in the Files panel: `row` is null where no list takes the drop. */
+export interface FilesHit {
+	readonly row: FilesRow | null;
 }
 
-/** The row at `(x, y)` in `target` when its file takes the drop. */
-export function filesRowAt(target: FilesTarget, x: number, y: number): FilesRow | null {
-	const el = target.containerEl.doc.elementFromPoint(x, y)?.closest<HTMLElement>(`[${FILE_PATH_ATTR}]`);
+/** The hit at `(x, y)`, or null off the panels or where something covers them. */
+export function filesHitAt(targets: readonly FilesTarget[], doc: Document, x: number, y: number): FilesHit | null {
+	if (targets.length === 0) return null;
+	const top = doc.elementFromPoint(x, y);
+	const target = targets.find((candidate) => candidate.containerEl.contains(top));
+	return target ? { row: filesRowFrom(target, top) } : null;
+}
+
+function filesRowFrom(target: FilesTarget, top: Element | null): FilesRow | null {
+	const el = top?.closest<HTMLElement>(`[${FILE_PATH_ATTR}]`);
 	const path = el?.getAttribute(FILE_PATH_ATTR);
-	return el && path && target.takes(path) ? { target, el, path } : null;
+	return el && path && target.containerEl.contains(el) && target.takes(path) ? { target, el, path } : null;
 }

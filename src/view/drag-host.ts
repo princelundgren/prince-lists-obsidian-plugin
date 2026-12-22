@@ -162,6 +162,7 @@ export function listCrossPaneHost(view: PrinceListView, forgetCardItem: () => vo
 			return true;
 		},
 		filesTargets: () => {
+			if (!view.file) return [];
 			const { workspace, vault, metadataCache } = view.app;
 			const listAt = (path: string): TFile | null => {
 				const file = path === view.file?.path ? null : vault.getFileByPath(path);

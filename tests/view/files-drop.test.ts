@@ -312,6 +312,30 @@ describe('dropping on a list in the Files panel', () => {
 		expect(t.fileDrop).not.toHaveBeenCalled();
 	});
 
+	test('moves and reorders nothing when released on a note in a panel beside the list', () => {
+		const t = setUp({ panelLeft: 305 });
+
+		t.drag(320, 75);
+		expect(ghost()).not.toBeNull();
+		t.release(320, 75);
+
+		expect(t.fileDrop).not.toHaveBeenCalled();
+		expect(t.host.drop).not.toHaveBeenCalled();
+	});
+
+	test('ignores a file path on an element around the panel', () => {
+		const t = setUp();
+		const around = document.body.appendChild(document.createElement('div'));
+		around.setAttribute('data-path', 'Dest.md');
+		around.appendChild(t.panelEl);
+
+		t.drag(450, 150);
+		expect(highlighted()).toHaveLength(0);
+		t.release(450, 150);
+
+		expect(t.fileDrop).not.toHaveBeenCalled();
+	});
+
 	test('takes both a pane and a file in one drag', () => {
 		const t = setUp({ pane: true });
 

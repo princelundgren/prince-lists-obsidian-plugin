@@ -8,7 +8,7 @@ import {
 	type InsertShuffleSession,
 	type MeasuredBox,
 } from './drag-shuffle-dom';
-import { FILES_ROW_TARGET_CLASS, filesRowAt, filesTargetAt, isVisibleFilesTarget, type FilesRow, type FilesTarget } from './files-drop';
+import { FILES_ROW_TARGET_CLASS, filesHitAt, isVisibleFilesTarget, type FilesRow, type FilesTarget } from './files-drop';
 import { shownRows } from './move';
 import { GALLERY_TILE_CLASS } from './gallery-tile';
 import { LINE_ATTR } from './render-list';
@@ -101,7 +101,7 @@ export function entersCrossPane(host: CrossPaneHost, sourceRowsEl: HTMLElement, 
 		? host.targets().some((target) => isVisibleCrossTarget(target, win)) ||
 				host.filesTargets().some((target) => isVisibleFilesTarget(target, win))
 		: host.targets().some((target) => isPointInCrossTarget(target, win, x, y)) ||
-				filesTargetAt(host.filesTargets(), doc, x, y) !== null;
+				filesHitAt(host.filesTargets(), doc, x, y) !== null;
 }
 
 /**
@@ -143,9 +143,12 @@ export function createCrossPaneSession(
 		ghost.setCssProps({ [GHOST_X]: `${x + GHOST_HANG_PX}px`, [GHOST_Y]: `${y + GHOST_HANG_PX}px` });
 	};
 
-	const clearFilesRow = (): void => {
-		filesRow?.el.removeClass(FILES_ROW_TARGET_CLASS);
-		filesRow = null;
+	const setFilesRow = (next: FilesRow | null): void => {
+		if (filesRow?.el !== next?.el) {
+			filesRow?.el.removeClass(FILES_ROW_TARGET_CLASS);
+			next?.el.addClass(FILES_ROW_TARGET_CLASS);
+		}
+		filesRow = next;
 	};
 
 	const clearActive = (): void => {
@@ -172,13 +175,11 @@ export function createCrossPaneSession(
 	return {
 		update(x, y) {
 			syncGhost();
-			clearFilesRow();
-			const files = filesTargetAt(host.filesTargets(), sourceRowsEl.doc, x, y);
+			const files = filesHitAt(host.filesTargets(), sourceRowsEl.doc, x, y);
+			setFilesRow(files?.row ?? null);
 			if (files) {
 				clearActive();
 				hangGhost(x, y);
-				filesRow = filesRowAt(files, x, y);
-				filesRow?.el.addClass(FILES_ROW_TARGET_CLASS);
 				return true;
 			}
 			const hit = host.targets().find((target) => isPointInCrossTarget(target, sourceRowsEl.win, x, y)) ?? null;
@@ -227,7 +228,7 @@ export function createCrossPaneSession(
 		commit(rows) {
 			removeGhost();
 			const row = filesRow;
-			clearFilesRow();
+			setFilesRow(null);
 			if (row) {
 				row.target.dropItems(rows, row.path);
 				return () => {};
@@ -244,7 +245,7 @@ export function createCrossPaneSession(
 		clear() {
 			removeGhost();
 			clearActive();
-			clearFilesRow();
+			setFilesRow(null);
 		},
 	};
 }
