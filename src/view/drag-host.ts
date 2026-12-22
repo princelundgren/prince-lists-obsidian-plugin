@@ -1,5 +1,5 @@
 import { Platform, type Component } from 'obsidian';
-import { VIEW_TYPE_LIST } from '../constants';
+import { VIEW_TYPE_LIST, VIEW_TYPE_LISTS } from '../constants';
 import type { TrackedLine } from '../core/editing';
 import { splitLines } from '../core/lines';
 import { itemPlaceLine } from '../core/list-actions';
@@ -10,6 +10,7 @@ import { closeCard } from './card';
 import type { CrossPaneHost, CrossPaneTarget } from './cross-pane-drag';
 import type { PrinceListView } from './list-view';
 import { queueDrop, type RowDrop } from './move';
+import type { NameTarget } from './name-drop';
 import { clearSelection, selectOnHold } from './select';
 import { shownSelectionBar } from './selection-bar';
 
@@ -50,7 +51,7 @@ export interface RowDragHost {
 	selectHold(line: number): void;
 	/** Whether `selectHold` selects the row, which then shows the hold instead of the lift. */
 	readonly selectsOnHold: boolean;
-	/** Optional cross-pane drag support for moving items into another open list pane. */
+	/** Optional cross-pane drag support for moving items into another open list pane or onto a list's name. */
 	readonly crossPane?: CrossPaneHost;
 }
 
@@ -159,6 +160,25 @@ export function listCrossPaneHost(view: PrinceListView, forgetCardItem: () => vo
 				if (other.line === null || itemAt(model, other.line) === undefined) return false;
 			}
 			return true;
+		},
+		nameTargets: () => {
+			const sourcePath = view.file?.path;
+			if (!sourcePath) return [];
+			const result: NameTarget[] = [];
+			for (const leaf of view.app.workspace.getLeavesOfType(VIEW_TYPE_LISTS)) {
+				// A tab Obsidian hasn't loaded yet has no contentEl, and isn't showing.
+				if (!('contentEl' in leaf.view)) continue;
+				result.push({
+					scrollEl: leaf.view.contentEl as HTMLElement,
+					sourcePath,
+					dropItems: (rows, path) => {
+						forgetCardItem();
+						const destFile = view.app.vault.getFileByPath(path);
+						if (destFile) void moveItemsToListAt(view, destFile, { endOf: 'last' }, rows, { clearSelection: view.selection.size > 0 });
+					},
+				});
+			}
+			return result;
 		},
 		targets: () => {
 			const currentPath = view.file?.path;

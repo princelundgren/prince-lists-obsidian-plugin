@@ -112,6 +112,7 @@ function setUp(options: { destEmpty?: boolean; destSorted?: boolean; dragged?: n
 		untrack: vi.fn(),
 		crossPane: {
 			targets: () => [target],
+			nameTargets: () => [],
 			canDragCrossPane: (line: number, others: readonly { line: number | null }[] | null) => {
 				const all = [line, ...(others ?? []).map((o) => o.line)];
 				return all.every((l) => l === 3 || l === 4);

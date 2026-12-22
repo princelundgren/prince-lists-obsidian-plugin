@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import './obsidian-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { VIEW_TYPE_LIST } from '../../src/constants';
+import { VIEW_TYPE_LIST, VIEW_TYPE_LISTS } from '../../src/constants';
 import { splitLines } from '../../src/core/lines';
 import { parseList } from '../../src/core/parse';
 import type { PrinceListView } from '../../src/view/list-view';
@@ -123,5 +123,26 @@ describe('listCrossPaneHost', () => {
 			clearSelection: true,
 			expectedLine: { line: 3, text: '- [ ] Dest A' },
 		});
+	});
+
+	test('nameTargets offers each loaded Lists tab and moves to the end of the named list', () => {
+		const contentEl = document.createElement('div');
+		const destFile = { path: 'Dest.md' };
+		const view = makeView(`${FRONT}- [ ] Source A\n`, 'Source.md', { selectionSize: 2 });
+		Object.assign(view.app, {
+			workspace: { getLeavesOfType: (type: string) => (type === VIEW_TYPE_LISTS ? [{ view: { contentEl } }, { view: {} }] : []) },
+			vault: { getFileByPath: (path: string) => (path === 'Dest.md' ? destFile : null) },
+		});
+		const forgetCardItem = vi.fn();
+
+		const targets = listCrossPaneHost(view, forgetCardItem).nameTargets();
+		targets[0]?.dropItems([3], 'Gone.md');
+		targets[0]?.dropItems([3, 4], 'Dest.md');
+
+		expect(targets).toHaveLength(1);
+		expect(targets[0]?.scrollEl).toBe(contentEl);
+		expect(targets[0]?.sourcePath).toBe('Source.md');
+		expect(forgetCardItem).toHaveBeenCalled();
+		expect(moveItemsToListAt.mock.calls).toEqual([[view, destFile, { endOf: 'last' }, [3, 4], { clearSelection: true }]]);
 	});
 });

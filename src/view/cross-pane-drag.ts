@@ -8,6 +8,8 @@ import {
 	type InsertShuffleSession,
 	type MeasuredBox,
 } from './drag-shuffle-dom';
+import { isPointInNameTarget, isVisibleNameTarget, nameAt, NAME_TARGET_CLASS, type NameTarget } from './name-drop';
+import { LIST_PATH_ATTR } from './list-path';
 import { shownRows } from './move';
 import { GALLERY_TILE_CLASS } from './gallery-tile';
 import { LINE_ATTR } from './render-list';
@@ -16,6 +18,7 @@ export const GHOST_CLASS = 'princelists-drag-ghost';
 export const GHOST_SOURCE_CLASS = 'princelists-ghost-source';
 export const CROSS_TARGET_CLASS = 'princelists-cross-target';
 
+const GHOST_HANG_PX = 16;
 const GHOST_X = '--princelists-ghost-x';
 const GHOST_Y = '--princelists-ghost-y';
 const GHOST_W = '--princelists-ghost-w';
@@ -35,17 +38,18 @@ export interface CrossPaneTarget {
 
 export interface CrossPaneHost {
 	targets(): CrossPaneTarget[];
+	nameTargets(): NameTarget[];
 	canDragCrossPane(line: number, others: readonly { line: number | null }[] | null): boolean;
 }
 
 export interface CrossPaneSession {
-	/** Updates the floating ghost and target drop slot. Returns true while over an eligible target pane. */
+	/** Updates the floating ghost and target drop slot. Returns true while over an eligible target pane or a Lists tab. */
 	update(x: number, y: number): boolean;
-	/** Edge-scroll step for the hovered target pane, or 0. */
+	/** Edge-scroll step for the hovered target pane or Lists tab, or 0. */
 	scrollStep(y: number): number;
-	/** Scrolls the hovered target pane by `by` px and returns whether `scrollTop` changed. */
+	/** Scrolls the hovered target pane or Lists tab by `by` px and returns whether `scrollTop` changed. */
 	scrollBy(by: number): boolean;
-	/** True when aimed at a valid landing spot in another pane. */
+	/** True when aimed at a valid landing spot in another pane, or at a list's name. */
 	hasDrop(): boolean;
 	/** Commits the cross-pane drop and removes the ghost. Returns a cancel handle for the post-drop hold. */
 	commit(rows: readonly number[]): () => void;
@@ -67,12 +71,12 @@ function visibleRect(target: CrossPaneTarget, sourceWin: Window): DOMRect | null
 }
 
 /** True when `target` is a visible, unsorted pane in `sourceWin` (excludes hidden background tabs). */
-export function isVisibleCrossTarget(target: CrossPaneTarget, sourceWin: Window): boolean {
+function isVisibleCrossTarget(target: CrossPaneTarget, sourceWin: Window): boolean {
 	return visibleRect(target, sourceWin) !== null;
 }
 
 /** True when `(x, y)` lies inside `target`'s visible, unoccluded list area in `sourceWin`. */
-export function isPointInCrossTarget(
+function isPointInCrossTarget(
 	target: CrossPaneTarget,
 	sourceWin: Window,
 	x: number,
@@ -89,8 +93,21 @@ export function isPointInCrossTarget(
 }
 
 /**
+ * Whether a drag starts floating toward another list: once it has left its own list's sides, where any
+ * pane or Lists tab is showing, or else once it is over one.
+ */
+export function entersCrossPane(host: CrossPaneHost, sourceWin: Window, outside: boolean, x: number, y: number): boolean {
+	return outside
+		? host.targets().some((target) => isVisibleCrossTarget(target, sourceWin)) ||
+				host.nameTargets().some((target) => isVisibleNameTarget(target, sourceWin))
+		: host.targets().some((target) => isPointInCrossTarget(target, sourceWin, x, y)) ||
+				host.nameTargets().some((target) => isPointInNameTarget(target, sourceWin, x, y));
+}
+
+/**
  * Manages the floating ghost and destination-pane live shuffle while a desktop pointer drag moves
- * an item (or item selection) outside its source list pane toward another open list pane.
+ * an item (or item selection) outside its source list pane toward another open list pane or a name in
+ * the Lists tab.
  */
 export function createCrossPaneSession(
 	sourceRow: HTMLElement,
@@ -110,6 +127,9 @@ export function createCrossPaneSession(
 
 	let active: ActiveTarget | null = null;
 
+	// The Lists tab under the pointer, and the name in it that would take the drop.
+	let named: { target: NameTarget; el: HTMLElement | null } | null = null;
+
 	const syncGhost = (): void => {
 		const rect = sourceRow.getBoundingClientRect();
 		ghost.setCssProps({
@@ -120,12 +140,25 @@ export function createCrossPaneSession(
 		});
 	};
 
+	// Below the pointer, where the floating row leaves the name that would take the drop in sight.
+	const hangGhost = (x: number, y: number): void => {
+		ghost.setCssProps({ [GHOST_X]: `${x + GHOST_HANG_PX}px`, [GHOST_Y]: `${y + GHOST_HANG_PX}px` });
+	};
+
 	const clearActive = (): void => {
 		if (!active) return;
 		active.target.rowsEl.removeClass(CROSS_TARGET_CLASS);
 		active.shuffle.clear();
 		active = null;
 	};
+
+	const clearNamed = (): void => {
+		named?.el?.removeClass(NAME_TARGET_CLASS);
+		named = null;
+	};
+
+	// A redraw of the tab replaces its names, so one that left the document takes no drop.
+	const namedEl = (): HTMLElement | null => (named?.el?.isConnected ? named.el : null);
 
 	const removeGhost = (): void => {
 		ghost.remove();
@@ -144,6 +177,15 @@ export function createCrossPaneSession(
 	return {
 		update(x, y) {
 			syncGhost();
+			const tab = host.nameTargets().find((target) => isPointInNameTarget(target, sourceRowsEl.win, x, y));
+			clearNamed();
+			if (tab) {
+				clearActive();
+				hangGhost(x, y);
+				named = { target: tab, el: nameAt(tab, x, y) };
+				named.el?.addClass(NAME_TARGET_CLASS);
+				return true;
+			}
 			const hit = host.targets().find((target) => isPointInCrossTarget(target, sourceRowsEl.win, x, y)) ?? null;
 			if (!hit) {
 				clearActive();
@@ -171,24 +213,33 @@ export function createCrossPaneSession(
 			return true;
 		},
 		scrollStep(y) {
-			if (!active) return 0;
-			const rect = active.target.scrollEl.getBoundingClientRect();
-			const visibleBottom = active.target.visibleBottom();
+			const scrollEl = active?.target.scrollEl ?? named?.target.scrollEl;
+			if (!scrollEl) return 0;
+			const rect = scrollEl.getBoundingClientRect();
+			const visibleBottom = active ? active.target.visibleBottom() : rect.bottom;
 			const bottom = visibleBottom > rect.top ? Math.min(rect.bottom, visibleBottom) : rect.bottom;
 			return bottom > rect.top ? edgeStep(y, rect.top, bottom) : 0;
 		},
 		scrollBy(by) {
-			if (!active || by === 0) return false;
-			const scrollEl = active.target.scrollEl;
+			const scrollEl = active?.target.scrollEl ?? named?.target.scrollEl;
+			if (!scrollEl || by === 0) return false;
 			const before = scrollEl.scrollTop;
 			scrollEl.scrollTop += by;
 			return scrollEl.scrollTop !== before;
 		},
 		hasDrop() {
-			return active !== null && active.place !== null;
+			return (active !== null && active.place !== null) || namedEl() !== null;
 		},
 		commit(rows) {
 			removeGhost();
+			const el = namedEl();
+			const path = el?.getAttribute(LIST_PATH_ATTR);
+			const tab = named?.target;
+			clearNamed();
+			if (tab && path) {
+				tab.dropItems(rows, path);
+				return () => {};
+			}
 			if (!active || !active.place) {
 				clearActive();
 				return () => {};
@@ -201,6 +252,7 @@ export function createCrossPaneSession(
 		clear() {
 			removeGhost();
 			clearActive();
+			clearNamed();
 		},
 	};
 }
