@@ -1,4 +1,5 @@
 import { Platform } from 'obsidian';
+import { registerBackgroundAdd } from './background-add';
 import { registerCardPopoverFollow } from './card-float';
 import { registerCardTagLine } from './card-tag-line';
 import { registerFieldEvents } from './events';
@@ -26,6 +27,7 @@ export function registerListEvents(view: PrinceListView): void {
 	}));
 	onWindowReturn(view, view.containerEl, () => view.returned());
 	registerFieldEvents(view);
+	registerBackgroundAdd(view);
 	registerMenuPress(view);
 	registerPopoverPress(view);
 	registerCardPopoverFollow(view);

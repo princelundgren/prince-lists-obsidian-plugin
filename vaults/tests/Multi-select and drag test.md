@@ -1,7 +1,7 @@
 ---
 princelists: true
 ---
-Test Shift-click, Cmd-click, long-press selection, group dragging across sections and texts, and every action in the selection bar.
+Test Shift-click, Cmd-click, long-press selection, group dragging across sections and texts, and every action in the selection bar. On desktop, also click the empty space below the last row to add an item, and check that a click that closes a card or menu, or ends selecting, adds nothing.
 
 ## Backlog
 - [ ] Item 1 — plain
