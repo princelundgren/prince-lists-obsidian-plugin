@@ -126,7 +126,7 @@ Pick colors for overdue, today's and upcoming dates, for the star and for tags, 
 
 **Items**
 
-- **Add** with the floating **+**, drag the **+** to where the item goes, or hold or right-click **+** for a menu to add an item, text, heading or new list.
+- **Add** with the floating **+**, click the empty space below the list on desktop, drag the **+** to where the item goes, or hold or right-click **+** for a menu to add an item, text, heading or new list.
 - **Drag** to reorder within a list. On desktop, also drag into another open list pane, or onto a list in the Files panel to move to the top of that list.
 - **Move and clipboard:** use **Move to…** to move an item to another section, **Move to list…** to send it to another list, or **Cut**, **Copy** and **Paste** across lists.
 - **Star** an item and give it a date. Once the date has passed, an item you haven't ticked shows it's late.

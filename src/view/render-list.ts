@@ -22,6 +22,7 @@ export const TICK_SELECTOR = `.${CHECKBOX_CLASS}, .${TICK_ZONE_CLASS}`;
 export const ITEMS_CLASS = 'princelists-items';
 /** The room after the last row, so it scrolls clear of the floating "+". */
 export const END_CLASS = 'princelists-end';
+export const EMPTY_HINT_CLASS = 'princelists-empty-hint';
 export const OPEN_AS_MARKDOWN_CLASS = 'princelists-open-as-markdown';
 /** A row's title and the chips of its tail's tags, laid out as one run of text. */
 export const TITLE_AND_TAGS_CLASS = 'princelists-title-and-tags';
