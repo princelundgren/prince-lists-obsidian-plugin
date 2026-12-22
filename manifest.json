@@ -1,7 +1,7 @@
 {
 	"id": "princelists",
 	"name": "PrinceLists",
-	"version": "1.10.3",
+	"version": "1.11.0",
 	"minAppVersion": "1.15.0",
 	"description": "Todo lists on plain Markdown notes, with sections, item notes and drag and drop.",
 	"author": "Prince Lundgren",
