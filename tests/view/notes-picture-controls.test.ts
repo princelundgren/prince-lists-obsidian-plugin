@@ -152,6 +152,14 @@ describe('notes-picture-controls', () => {
 		expect(el.hasClass(NOTES_PICTURE_SELECTED_CLASS)).toBe(false);
 		expect(deselectsPicture(press)).toBe(true);
 
+		handlePictureClick(view, click, editor);
+		const parent = editor.dom.parentElement!;
+		editor.dom.remove();
+		const pressAfterRemoval = new MouseEvent('pointerdown', { bubbles: true }) as PointerEvent;
+		outside.dispatchEvent(pressAfterRemoval);
+		expect(deselectsPicture(pressAfterRemoval)).toBe(false);
+		parent.append(editor.dom);
+
 		const removeSpy = vi.spyOn(document, 'removeEventListener');
 		handlePictureClick(view, click, editor);
 		expect(el.hasClass(NOTES_PICTURE_SELECTED_CLASS)).toBe(true);

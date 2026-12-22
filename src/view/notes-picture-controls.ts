@@ -205,8 +205,12 @@ function selectPicture(editor: EditorView, picture: HTMLElement): void {
 	if (outsideDeselectors.has(editor)) return;
 	const doc = editor.dom.doc;
 	const onOutside = (evt: PointerEvent): void => {
+		if (!editor.contentDOM.isConnected) {
+			clearSelectedPictures(editor);
+			return;
+		}
 		const target = targetOf(evt);
-		if (!editor.contentDOM.isConnected || !target || !editor.contentDOM.contains(target)) {
+		if (!target || !editor.contentDOM.contains(target)) {
 			deselectingPresses.add(evt);
 			clearSelectedPictures(editor);
 		}

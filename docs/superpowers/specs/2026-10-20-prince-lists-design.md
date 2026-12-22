@@ -811,7 +811,7 @@ back only what was typed and leaves the empty line, which can be deleted like an
     ArrowUp/ArrowDown/Home/End navigation inside it, and Escape focus restoration for keyboard and
     screen reader users.
 - **On desktop, a click on the empty space below the last row adds an item (owner, 2026-12-22,
-  #812)** at the end of the last section, where New item in the background's menu puts it there, and
+  #812)** at the end of the last section, as New item in the background's menu does there, and
   opens its card with the cursor in its title. An item left empty goes when its card is closed in
   the view; closing the list or switching files keeps it, as for any new item. In an empty list, the
   hint's area counts as that space.

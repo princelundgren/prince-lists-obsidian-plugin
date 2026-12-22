@@ -26,7 +26,7 @@ export function registerBackgroundAdd(view: PrinceListView): void {
 	view.registerDomEvent(view.containerEl, 'pointerdown', (evt) => {
 		const adds = wasActive && isPlainPress(evt) && !deselectsPicture(evt) && isIdle(view) && isBelowRows(view, evt);
 		press = adds ? { x: evt.clientX, y: evt.clientY } : null;
-		wasActive = true;
+		if (evt.isPrimary && evt.button === 0) wasActive = true;
 		// The press closes the pane's menu, even one whose hide went unheard.
 		view.paneMenu = null;
 	}, { capture: true });

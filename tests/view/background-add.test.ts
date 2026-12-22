@@ -32,6 +32,7 @@ const END_TOP = 200;
 
 beforeEach(() => {
 	addItem.mockClear();
+	deselectsPicture.mockReset().mockReturnValue(false);
 	platform.isMobile = false;
 	document.body.replaceChildren();
 });
@@ -211,6 +212,13 @@ test('the second click adds in a pane Obsidian sent no activation for', () => {
 	click(listScrollEl);
 	click(listScrollEl);
 	expect(addItem).toHaveBeenCalledOnce();
+});
+
+test('a right-click that does not activate the pane leaves the next click to do so', () => {
+	const { listScrollEl } = setUp(LIST, false);
+	click(listScrollEl, END_TOP + 50, { button: 2 });
+	click(listScrollEl);
+	expect(addItem).not.toHaveBeenCalled();
 });
 
 test('a press that a listener inside the view holds back still counts', () => {
