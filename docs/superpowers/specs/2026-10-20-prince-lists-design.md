@@ -113,7 +113,8 @@ it met on 2026-10-30 **(owner)**.
   readable by the Tasks plugin.
 - **Workarounds on Obsidian internals (owner).** Use documented Obsidian APIs only.
   That rules out monkey-patching, reaching into Obsidian's own DOM, and private calls through
-  `(app as any)`.
+  `(app as any)`. The one exception is dragging items onto a list in the Files panel **(owner,
+  2026-12-22)**.
 - **Losing or mangling anything the user wrote.** Content the plugin doesn't understand survives
   byte for byte.
 - **Background writes.** The plugin writes a file only in response to a user action: in the view,
@@ -991,6 +992,25 @@ back only what was typed and leaves the empty line, which can be deleted like an
     write, rollback, and two-file Undo notice as **Move to list…**. Dragging back into the source
     pane clears the ghost and resumes same-pane reordering. Headings and text blocks stay within
     their own pane.
+  - **Dragging items onto a list in the Files panel (owner, 2026-12-22):** with a mouse or trackpad,
+    an item or the selected items can also be dropped on a list in Obsidian's own Files panel, in the
+    same window.
+    - They go to the top of that list, above its first heading, where "+" adds with nothing selected.
+      The write, rollback and Undo are **Move to list…**'s.
+    - The list under the pointer is highlighted, and the dragged row hangs below the pointer so the
+      name stays in sight. Folders, notes that aren't lists and the item's own list take no drop, and
+      releasing there moves nothing.
+    - **It relies on something undocumented.** The API has no way to tell which file is under the
+      pointer, so the plugin finds the panel by its view type, `file-explorer`, and reads the row's
+      `data-path`. It changes nothing there but the highlight's class. If Obsidian changes either,
+      the drop stops working and the item stays where it was.
+    - Not taken: a sidebar tab of the plugin's own that names every list. It needs nothing
+      undocumented, but it is a second place for what the Files panel already shows.
+    - The panel doesn't scroll by itself at its edges or open a folder under the pointer. The wheel
+      scrolls it during a drag, and the drop goes to the list under the pointer on release.
+    - Over the panel a drag no longer reorders its own list, even within the margin beside the list
+      where a reorder otherwise carries on.
+    - A touch drag stays in its list, and the keyboard and screen readers have **Move to list…**.
   - **A link or picture in a title drags as itself (call),** as in any note, not the row.
   - **A drag of a selected row moves every selected row,** as one block with one Undo, and a drag
     with a mouse and no hold, of a row outside the selection, drags it alone and clears the

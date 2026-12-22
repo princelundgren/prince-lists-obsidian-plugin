@@ -401,3 +401,20 @@ describe('move-to-list', () => {
 		expect(env2.files.get('Source.md')).toBe(src);
 	});
 });
+
+describe('moveItemsToListAt, to the top', () => {
+	const src = `${FRONT}- [ ] One\n- [ ] Two\n- [ ] Stay\n`;
+
+	test.each([
+		['the first item', '- [ ] Top\n## A\n- [ ] A1\n', '- [ ] One\n- [ ] Two\n- [ ] Top\n## A\n- [ ] A1\n'],
+		['the first heading', '## A\n- [ ] A1\n', '- [ ] One\n- [ ] Two\n## A\n- [ ] A1\n'],
+		['nothing in an empty list', '', '- [ ] One\n- [ ] Two\n'],
+	])('puts items above %s, in their order', async (_name, before, after) => {
+		const { view, files, destFile } = makeEnv(src, `${FRONT}${before}`);
+
+		await moveItemsToListAt(view, destFile as never, 'first', [4, 3]);
+
+		expect(files.get('Dest.md')).toBe(`${FRONT}${after}`);
+		expect(files.get('Source.md')).toBe(`${FRONT}- [ ] Stay\n`);
+	});
+});

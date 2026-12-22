@@ -461,6 +461,13 @@ textarea.princelists-heading-field {
 	border-radius: var(--radius-s);
 }
 
+/* The list in Obsidian's Files panel that a dragged item would move to. */
+.princelists-files-row-target {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
+	background-color: var(--background-modifier-hover);
+}
+
 /* Landing-slot highlight shown in the opened gap during a live drag. */
 .princelists-drop-slot {
 	position: absolute;

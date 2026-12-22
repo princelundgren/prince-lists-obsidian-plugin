@@ -2,7 +2,7 @@
 princelists: true
 tags: [test, clipboard]
 ---
-Test single-item **Move to…**, cross-list **Move to list…**, **Move section to list…**, **Duplicate section**, and **Cut / Copy / Paste** (`Cmd+X`, `Cmd+C`, `Cmd+V`, context menus, card menu, and selection bar). Also test desktop cross-list drag and two-file Undo.
+Test single-item **Move to…**, cross-list **Move to list…**, **Move section to list…**, **Duplicate section**, and **Cut / Copy / Paste** (`Cmd+X`, `Cmd+C`, `Cmd+V`, context menus, card menu, and selection bar). Also test desktop cross-list drag, onto an open list and onto a list in the Files panel, and two-file Undo.
 
 - [ ] Top-of-list item (before any heading, tests "Top of the list" target)
 
