@@ -401,3 +401,51 @@ describe('move-to-list', () => {
 		expect(env2.files.get('Source.md')).toBe(src);
 	});
 });
+
+describe('moveItemsToListAt, to the end of the last section', () => {
+	const src = `${FRONT}- [ ] One\n- [ ] Two\n- [ ] Stay\n`;
+
+	test.each([
+		['a list without headings', '- [ ] Existing\n', '- [ ] Existing\n- [ ] One\n'],
+		['the last section', '- [ ] Top\n## A\n- [ ] A1\n## B\n- [ ] B1\n', '- [ ] Top\n## A\n- [ ] A1\n## B\n- [ ] B1\n- [ ] One\n'],
+		['an empty last section', '## A\n- [ ] A1\n## B\n', '## A\n- [ ] A1\n## B\n- [ ] One\n'],
+		['an empty list', '', '- [ ] One\n'],
+	])('moves an item to the end of %s', async (_name, before, after) => {
+		const { view, files, destFile } = makeEnv(src, `${FRONT}${before}`);
+
+		await moveItemsToListAt(view, destFile as never, { endOf: 'last' }, [3]);
+
+		expect(files.get('Dest.md')).toBe(`${FRONT}${after}`);
+		expect(files.get('Source.md')).toBe(`${FRONT}- [ ] Two\n- [ ] Stay\n`);
+		expect(state.notices).toContain('1 item moved to Dest.');
+	});
+
+	test('moves several items as one, in their order', async () => {
+		const { view, files, destFile } = makeEnv(src, `${FRONT}## A\n- [ ] A1\n`);
+
+		await moveItemsToListAt(view, destFile as never, { endOf: 'last' }, [4, 3]);
+
+		expect(files.get('Dest.md')).toBe(`${FRONT}## A\n- [ ] A1\n- [ ] One\n- [ ] Two\n`);
+		expect(files.get('Source.md')).toBe(`${FRONT}- [ ] Stay\n`);
+	});
+
+	test('goes to a last section added while the move was starting', async () => {
+		const { view, files, destFile } = makeEnv(src, `${FRONT}- [ ] A1\n`);
+
+		const move = moveItemsToListAt(view, destFile as never, { endOf: 'last' }, [3]);
+		files.set('Dest.md', `${FRONT}- [ ] A1\n## New\n- [ ] N1\n`);
+		await move;
+
+		expect(files.get('Dest.md')).toBe(`${FRONT}- [ ] A1\n## New\n- [ ] N1\n- [ ] One\n`);
+	});
+
+	test('moves nothing into a note that stopped being a list', async () => {
+		const { view, files, destFile } = makeEnv(src, '- [ ] Just a note\n');
+
+		await moveItemsToListAt(view, destFile as never, { endOf: 'last' }, [3]);
+
+		expect(files.get('Dest.md')).toBe('- [ ] Just a note\n');
+		expect(files.get('Source.md')).toBe(src);
+		expect(state.notices).toContain('Dest is no longer a list.');
+	});
+});

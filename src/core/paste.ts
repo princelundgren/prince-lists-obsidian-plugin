@@ -30,6 +30,8 @@ export interface PlannedPaste {
 }
 
 export type PastePlace = ItemPlace | { endOf: number | null };
+/** Where moved items go: a paste's place, or the end of the last section. */
+export type MovePlace = PastePlace | { endOf: 'last' };
 
 const BULLET_PREFIX = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+|$)/;
 const QUOTE_PREFIX = /^[ \t]*>[ \t]?/;
@@ -119,7 +121,7 @@ export function planPasteItems(text: string, contentStart: number, place: PasteP
 export function planInsertMovedItems(
 	text: string,
 	contentStart: number,
-	place: PastePlace,
+	place: MovePlace,
 	itemBlocks: readonly Line[][],
 ): PlannedPaste | null {
 	if (itemBlocks.length === 0) return null;
@@ -148,7 +150,7 @@ export function planAppendItems(
 function insertPastedBlocks(
 	lines: readonly Line[],
 	contentStart: number,
-	place: PastePlace,
+	place: MovePlace,
 	blocks: readonly PastedBlock[],
 	eol: '\n' | '\r\n',
 ): PlannedPaste | null {
@@ -200,10 +202,16 @@ function insertPastedBlocks(
 	throw new UnsafeEditError();
 }
 
-function resolvePasteIndex(lines: readonly Line[], model: ListModel, place: PastePlace): number | null {
+function sectionToEnd(model: ListModel, endOf: number | null | 'last'): Section | undefined {
+	if (endOf === null) return model.sections[0];
+	if (endOf === 'last') return model.sections[model.sections.length - 1];
+	return model.sections.find((s) => s.headingLine === endOf);
+}
+
+function resolvePasteIndex(lines: readonly Line[], model: ListModel, place: MovePlace): number | null {
 	if (place === 'first') return firstLineIn(lines, model, model.sections[0] as Section);
 	if ('endOf' in place) {
-		const section = place.endOf === null ? model.sections[0] : model.sections.find((s) => s.headingLine === place.endOf);
+		const section = sectionToEnd(model, place.endOf);
 		if (!section) return null;
 		return resolvePasteIndex(lines, model, endOfSection(section));
 	}

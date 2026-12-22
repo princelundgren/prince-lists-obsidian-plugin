@@ -6,12 +6,12 @@ import { extractSectionLines, planAppendSection, planSectionDelete } from '../co
 import { closeCard } from '../view/card';
 import type { SelectionHost } from '../view/selection-host';
 import { CHANGED_ELSEWHERE_NOTICE, SAVE_FAILED_NOTICE, UNSAFE_EDIT_NOTICE, writeAction } from '../view/write';
+import { listLabels } from './all-lists';
 import { editListFile } from './file-edit';
 import { contentStartLine, isListText } from './marker';
 import {
 	createPickerModal,
 	flushOpenDestinationPanes,
-	listLabels,
 	offerCrossListUndo,
 	otherLists,
 	type MoveToListOptions,

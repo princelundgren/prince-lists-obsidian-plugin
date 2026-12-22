@@ -9,13 +9,14 @@ import { inverse } from '../core/history';
 import { splitLines } from '../core/lines';
 import { itemPlaceLine, type ItemPlace } from '../core/list-actions';
 import { parseList } from '../core/parse';
-import { extractMoveBlocks, planInsertMovedItems, type PastePlace } from '../core/paste';
+import { extractMoveBlocks, planInsertMovedItems, type MovePlace } from '../core/paste';
 import { closeCard } from '../view/card';
 import { showUndoNotice } from '../view/delete';
 import type { PrinceListView } from '../view/list-view';
 import { clearSelection } from '../view/select';
 import type { SelectionHost } from '../view/selection-host';
 import { CHANGED_ELSEWHERE_NOTICE, SAVE_FAILED_NOTICE, UNSAFE_EDIT_NOTICE, writeAction } from '../view/write';
+import { allLists, listLabels } from './all-lists';
 import { editListFile } from './file-edit';
 import { contentStartLine, isListText } from './marker';
 
@@ -34,20 +35,7 @@ export function hasOtherLists(app: App, currentPath: string | null): boolean {
 }
 
 export function otherLists(app: App, currentPath: string): TFile[] {
-	const files = app?.vault?.getMarkdownFiles?.() ?? [];
-	return files
-		.filter((file) => file.path !== currentPath && isMarkerValue(app.metadataCache?.getFileCache(file)?.frontmatter))
-		.sort((a, b) => a.basename.localeCompare(b.basename) || a.path.localeCompare(b.path));
-}
-
-export function listLabels(lists: readonly TFile[]): (file: TFile) => string {
-	const counts = new Map<string, number>();
-	for (const file of lists) counts.set(file.basename, (counts.get(file.basename) ?? 0) + 1);
-	const duplicateNames = new Set(Array.from(counts.entries()).filter(([, c]) => c > 1).map(([name]) => name));
-	return (file: TFile) => {
-		const folder = file.parent?.path;
-		return duplicateNames.has(file.basename) && folder && folder !== '/' ? `${file.basename} (${folder})` : file.basename;
-	};
+	return allLists(app).filter((file) => file.path !== currentPath);
 }
 
 export function createPickerModal<T>(
@@ -195,14 +183,14 @@ async function pickHeadingAndMove(
 }
 
 /**
- * Moves the items on `rows` from `view` to an exact `ItemPlace` slot in `destFile` (used by
- * cross-pane drag-and-drop). Shares the same destination-first write, rollback, and two-file Undo
- * notice as `openMoveToList`.
+ * Moves the items on `rows` from `view` to an exact `ItemPlace` slot in `destFile`, or to the end of its
+ * last section as it is when written (used by cross-pane drag-and-drop and the Lists tab). Shares the
+ * same destination-first write, rollback, and two-file Undo notice as `openMoveToList`.
  */
 export async function moveItemsToListAt(
 	view: SelectionHost,
 	destFile: TFile,
-	place: ItemPlace,
+	place: ItemPlace | { endOf: 'last' },
 	rows: readonly number[],
 	options: MoveToListOptions = {},
 ): Promise<void> {
@@ -242,7 +230,7 @@ async function runCrossListMove(
 	view: SelectionHost,
 	sourceFile: TFile,
 	destFile: TFile,
-	place: PastePlace,
+	place: MovePlace,
 	expectedLine: { line: number; text: string } | null,
 	tracked: readonly { line: number | null }[],
 	options: MoveToListOptions,
