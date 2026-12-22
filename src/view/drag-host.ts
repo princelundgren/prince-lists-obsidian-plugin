@@ -1,6 +1,7 @@
-import { Platform, type Component } from 'obsidian';
-import { VIEW_TYPE_LIST } from '../constants';
+import { Platform, type Component, type TFile } from 'obsidian';
+import { VIEW_TYPE_FILES, VIEW_TYPE_LIST } from '../constants';
 import type { TrackedLine } from '../core/editing';
+import { isMarkerValue } from '../core/frontmatter';
 import { splitLines } from '../core/lines';
 import { itemPlaceLine } from '../core/list-actions';
 import { itemAt } from '../core/parse';
@@ -50,7 +51,7 @@ export interface RowDragHost {
 	selectHold(line: number): void;
 	/** Whether `selectHold` selects the row, which then shows the hold instead of the lift. */
 	readonly selectsOnHold: boolean;
-	/** Optional cross-pane drag support for moving items into another open list pane. */
+	/** Optional cross-pane drag support for moving items into another open list pane or onto a list in the Files panel. */
 	readonly crossPane?: CrossPaneHost;
 }
 
@@ -159,6 +160,26 @@ export function listCrossPaneHost(view: PrinceListView, forgetCardItem: () => vo
 				if (other.line === null || itemAt(model, other.line) === undefined) return false;
 			}
 			return true;
+		},
+		filesTargets: () => {
+			const { workspace, vault, metadataCache } = view.app;
+			const listAt = (path: string): TFile | null => {
+				const file = path === view.file?.path ? null : vault.getFileByPath(path);
+				return file && isMarkerValue(metadataCache.getFileCache(file)?.frontmatter) ? file : null;
+			};
+			return workspace
+				.getLeavesOfType(VIEW_TYPE_FILES)
+				.filter((leaf) => !leaf.isDeferred)
+				.map((leaf) => ({
+					containerEl: leaf.view.containerEl,
+					takes: (path) => listAt(path) !== null,
+					dropItems: (rows, path) => {
+						const file = listAt(path);
+						if (!file) return;
+						forgetCardItem();
+						void moveItemsToListAt(view, file, 'first', rows, { clearSelection: view.selection.size > 0 });
+					},
+				}));
 		},
 		targets: () => {
 			const currentPath = view.file?.path;

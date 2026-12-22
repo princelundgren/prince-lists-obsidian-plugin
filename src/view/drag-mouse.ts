@@ -5,7 +5,7 @@ import { edgeStep, MOVE_TOLERANCE_PX } from '../core/touch-drag';
 import { CARD_CLASS } from './card';
 import { COLLAPSE_CLASS } from './collapse';
 import { targetOf } from './dom';
-import { createCrossPaneSession, isPointInCrossTarget, isVisibleCrossTarget, type CrossPaneSession } from './cross-pane-drag';
+import { createCrossPaneSession, entersCrossPane, type CrossPaneSession } from './cross-pane-drag';
 import { carry, COUNT_ATTR, liftInPlace, type RowDragHost } from './drag-host';
 import { createShuffleSession, hitOver, measureBoxes, type MeasuredBox, type ShuffleSession } from './drag-shuffle-dom';
 import { GALLERY_IMG_CLASS } from './gallery-tile';
@@ -150,14 +150,8 @@ export function enableMouseDrag(host: RowDragHost): void {
 			current.kind === 'item' &&
 			(host.crossPane?.canDragCrossPane(line, lift.others) ?? false);
 		if (canCross && host.crossPane) {
-			if (!lift.crossPane) {
-				const targets = host.crossPane.targets();
-				const entering = outside
-					? targets.some((target) => isVisibleCrossTarget(target, rowsEl.win))
-					: targets.some((target) => isPointInCrossTarget(target, rowsEl.win, current.x, current.y));
-				if (entering) {
-					lift.crossPane = createCrossPaneSession(current.row, rowsEl, host.crossPane);
-				}
+			if (!lift.crossPane && entersCrossPane(host.crossPane, rowsEl, outside, current.x, current.y)) {
+				lift.crossPane = createCrossPaneSession(current.row, rowsEl, host.crossPane);
 			}
 			if (lift.crossPane) {
 				const overCrossTarget = lift.crossPane.update(current.x, current.y);
@@ -332,6 +326,10 @@ export function enableMouseDrag(host: RowDragHost): void {
 				releaseClickSwallow();
 			}
 			if (!press || press.pointerId !== evt.pointerId) return;
+			press.x = evt.clientX;
+			press.y = evt.clientY;
+			// What is under a still pointer can change without a pointermove.
+			if (press.lift?.crossPane && press.row.isConnected) update(press);
 			const ending = press;
 			const lift = ending.lift;
 			if (!lift) {
@@ -411,28 +409,15 @@ export function enableMouseDrag(host: RowDragHost): void {
 		};
 		component.registerDomEvent(win, 'blur', cancelOnWindowEvent);
 		component.registerDomEvent(win, 'resize', cancelOnWindowEvent);
-		if (!scrollEl) {
-			component.registerDomEvent(
-				win.document,
-				'scroll',
-				() => {
-					if (rowsEl.win === win && press?.lift) update(press);
-				},
-				{ capture: true, passive: true },
-			);
-		}
-	});
-
-	if (scrollEl) {
 		component.registerDomEvent(
-			scrollEl,
+			win.document,
 			'scroll',
 			() => {
-				if (press?.lift) update(press);
+				if (rowsEl.win === win && press?.lift) update(press);
 			},
-			{ passive: true },
+			{ capture: true, passive: true },
 		);
-	}
+	});
 
 	component.registerDomEvent(rowsEl, 'lostpointercapture', (evt) => {
 		if (press?.lift && press.pointerId === evt.pointerId) {

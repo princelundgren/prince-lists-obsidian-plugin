@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import './obsidian-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { VIEW_TYPE_LIST } from '../../src/constants';
+import { VIEW_TYPE_FILES, VIEW_TYPE_LIST } from '../../src/constants';
 import { splitLines } from '../../src/core/lines';
 import { parseList } from '../../src/core/parse';
 import type { PrinceListView } from '../../src/view/list-view';
@@ -123,5 +123,31 @@ describe('listCrossPaneHost', () => {
 			clearSelection: true,
 			expectedLine: { line: 3, text: '- [ ] Dest A' },
 		});
+	});
+
+	test('filesTargets offers each loaded Files panel, whose other lists take items at their top', () => {
+		const containerEl = document.createElement('div');
+		const lists = new Set(['Source.md', 'Dest.md']);
+		const view = makeView(`${FRONT}- [ ] Source A\n`, 'Source.md', { selectionSize: 2 });
+		const leaves = [{ isDeferred: false, view: { containerEl } }, { isDeferred: true, view: {} }];
+		Object.assign(view.app, {
+			workspace: { getLeavesOfType: (type: string) => (type === VIEW_TYPE_FILES ? leaves : []) },
+			vault: { getFileByPath: (path: string) => (path === 'Folder' ? null : { path }) },
+			metadataCache: { getFileCache: (file: { path: string }) => ({ frontmatter: lists.has(file.path) ? { princelists: true } : {} }) },
+		});
+		const forgetCardItem = vi.fn();
+
+		const targets = listCrossPaneHost(view, forgetCardItem).filesTargets();
+		const [panel] = targets;
+
+		expect(targets).toHaveLength(1);
+		expect(panel?.containerEl).toBe(containerEl);
+		expect(['Source.md', 'Dest.md', 'Note.md', 'Folder'].filter((path) => panel?.takes(path))).toEqual(['Dest.md']);
+
+		panel?.dropItems([3], 'Note.md');
+		expect(moveItemsToListAt).not.toHaveBeenCalled();
+		panel?.dropItems([3, 4], 'Dest.md');
+		expect(forgetCardItem).toHaveBeenCalledTimes(1);
+		expect(moveItemsToListAt.mock.calls).toEqual([[view, { path: 'Dest.md' }, 'first', [3, 4], { clearSelection: true }]]);
 	});
 });

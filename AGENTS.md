@@ -91,6 +91,8 @@ this project.
   - Check `node_modules/obsidian/obsidian.d.ts` and [docs.obsidian.md](https://docs.obsidian.md)
     before using an API.
   - No monkey-patching, no private APIs (`(app as any)…`), and no reaching into Obsidian's own DOM.
+    The one exception is a drag over the Files panel: `src/view/files-drop.ts` reads which file a row
+    is for, and highlights the row ("Dragging items onto a list in the Files panel" in the design).
   - If no documented route exists, stop and raise it in the issue or the pull request. Don't
     work around it.
 - **Never rewrite a list file.**

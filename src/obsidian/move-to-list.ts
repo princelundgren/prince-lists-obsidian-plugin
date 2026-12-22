@@ -196,7 +196,7 @@ async function pickHeadingAndMove(
 
 /**
  * Moves the items on `rows` from `view` to an exact `ItemPlace` slot in `destFile` (used by
- * cross-pane drag-and-drop). Shares the same destination-first write, rollback, and two-file Undo
+ * drag-and-drop). Shares the same destination-first write, rollback, and two-file Undo
  * notice as `openMoveToList`.
  */
 export async function moveItemsToListAt(
