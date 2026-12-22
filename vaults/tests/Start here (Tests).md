@@ -12,6 +12,7 @@ Index of focused test lists for PrinceLists. Each list targets one feature area 
 - [[Find and archive test]] — Find highlighting in titles/notes/tables/texts, **Show starred only**, recently ticked vs. archived items.
 - [[View-only sort test]] — Filter row **Sort** pill (**By date**, **Starred first**, **Alphabetical**, **Unticked before ticked**), contiguous item runs, archived sorting, and reorder guards.
 - [[Multi-select and drag test]] — Shift-click, Cmd-click, long-press, group dragging across sections/texts, and the selection action bar.
+- [[Lists tab test]] — The sidebar Lists tab: opening a list, the active mark, and dropping items on a name.
 - [[Move and clipboard test]] — Single-item **Move to…**, cross-list **Move to list…**, **Move section to list…**, **Duplicate section**, and **Cut / Copy / Paste** across menus, keyboard, and selection bar.
 - [[Share test]] — Plain-text **Share** for a list, section (including collapsed), item, selection, embedded block, Schedule, and filtered/archived views, stripping frontmatter, done marks, and internal IDs.
 - [[Keyboard navigation test]] — Arrow keys, Home/End, Enter, Space, Shift+F10, Alt+Up/Down, Cmd+D, Backspace, Cmd+A, and Cmd+Z.

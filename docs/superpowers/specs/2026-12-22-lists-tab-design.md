@@ -1,11 +1,12 @@
 ---
-status: approved
+status: live
 verified: 2026-12-22
+governs: [src/constants.ts, src/core/paste.ts, src/main.ts, src/obsidian/all-lists.ts, src/obsidian/move-to-list.ts, src/obsidian/open-lists.ts, src/obsidian/settings.ts, src/view/cross-pane-drag.ts, src/view/drag-host.ts, src/view/drag-mouse.ts, src/view/list-path.ts, src/view/lists-view.ts, src/view/name-drop.ts, styles.css]
 ---
 
 # PrinceLists for Obsidian: a Lists tab to drop items on
 
-On desktop, an item can be dragged into another list only while that list is open in a visible pane
+Dragging an item between list panes reaches only a list that is open in a visible pane
 of the same window. This design adds a **Lists** tab in the sidebar that names every list in the
 vault, so an item can be dropped on any of them (#811).
 

@@ -46,6 +46,8 @@ this project.
     list view, top-level embedded blocks and mobile,
     [View-only sort](docs/superpowers/specs/2026-12-10-view-sort-design.md) adds a view-only Sort
     control to the list view's filter row,
+    [Lists tab](docs/superpowers/specs/2026-12-22-lists-tab-design.md) names every list in a
+    sidebar tab, to open one or drop items on it,
     [Schedule note](docs/superpowers/specs/2026-12-10-schedule-note-design.md) opens the
     Schedule from a vault note with `princelists: schedule` in its frontmatter,
     [Share](docs/superpowers/specs/2026-12-10-share-design.md) shares a list, section, selection,

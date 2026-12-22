@@ -1,7 +1,7 @@
 ---
 status: live
 verified: 2026-12-10
-governs: [src/constants.ts, src/core/duplicate.ts, src/core/follow.ts, src/core/group-menu.ts, src/core/history.ts, src/core/paste.ts, src/core/section-actions.ts, src/obsidian/move-section-to-list.ts, src/obsidian/move-to-list.ts, src/view/block-menu.ts, src/view/clipboard-actions.ts, src/view/clipboard-keys.ts, src/view/group-write.ts, src/view/item-clip-menu.ts, src/view/item-quick-menu.ts, src/view/keys.ts, src/view/list-clear.ts, src/view/list-pane-menu.ts, src/view/list-view.ts, src/view/menus.ts, src/view/section-clip-actions.ts, src/view/section-menus.ts, src/view/selection-bar.ts, src/view/selection-menu.ts]
+governs: [src/constants.ts, src/core/duplicate.ts, src/core/follow.ts, src/core/group-menu.ts, src/core/history.ts, src/core/paste.ts, src/core/section-actions.ts, src/obsidian/all-lists.ts, src/obsidian/move-section-to-list.ts, src/obsidian/move-to-list.ts, src/view/block-menu.ts, src/view/clipboard-actions.ts, src/view/clipboard-keys.ts, src/view/group-write.ts, src/view/item-clip-menu.ts, src/view/item-quick-menu.ts, src/view/keys.ts, src/view/list-clear.ts, src/view/list-pane-menu.ts, src/view/list-view.ts, src/view/menus.ts, src/view/section-clip-actions.ts, src/view/section-menus.ts, src/view/selection-bar.ts, src/view/selection-menu.ts]
 ---
 
 # PrinceLists for Obsidian: move actions and clipboard copy, cut and paste
@@ -28,7 +28,8 @@ variables, no `:has()`, no default hotkeys on Obsidian commands, and never rewri
   in the vault via a `FuzzySuggestModal` list picker, followed by a heading picker when the target
   list has headings. Writes the target list first and rolls back on source-delete refusal so a
   failure never silently loses or duplicates items. On desktop (and tablet mouse/trackpad), dragging
-  items directly into another open list pane shares this same cross-list write, rollback, and
+  items directly into another open list pane, or onto a name in the
+  [Lists tab](2026-12-22-lists-tab-design.md), shares this same cross-list write, rollback, and
   two-file Undo flow (#713).
 - **Cut, Copy and Paste (owner).** `Mod+X`, `Mod+C` and `Mod+V` in the list view, plus **Cut**,
   **Copy** and **Paste** / **Paste below** in context menus, the open card's `⋯` menu, the list

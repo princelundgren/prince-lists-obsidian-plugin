@@ -152,8 +152,6 @@ These are wanted later, roughly in this order. The file format already leaves ro
 - **Tidier display in plain Markdown.** Making `✔` and dates look tidy when a list is opened as
   plain Markdown or embedded, using `registerMarkdownPostProcessor` for the reading view or
   `registerEditorExtension` for the editor.
-- **A sidebar of all lists built on Bases.** A Base filtered on `princelists: true` already lists
-  them all, and `registerBasesView` (since 1.10.0) lets a plugin add its own Bases view type.
 - **Page previews of links in a card (owner, 2026-10-20).** A preview on hover needs the
   `hover-link` event. `obsidian.d.ts` names it only in the docs of `registerHoverLinkSource` and
   `HoverLinkSource`, with no payload type, so previews wait until Obsidian documents the payload.
@@ -978,7 +976,8 @@ back only what was typed and leaves the empty line, which can be deleted like an
     target pane with edge-scrolling, and moves the items on drop using the same destination-first
     write, rollback, and two-file Undo notice as **Move to list…**. Dragging back into the source
     pane clears the ghost and resumes same-pane reordering. Headings and text blocks stay within
-    their own pane.
+    their own pane. A list's name in the [Lists tab](2026-12-22-lists-tab-design.md) takes a drop
+    too.
   - **A link or picture in a title drags as itself (call),** as in any note, not the row.
   - **A drag of a selected row moves every selected row,** as one block with one Undo, and a drag
     with a mouse and no hold, of a row outside the selection, drags it alone and clears the
@@ -1109,8 +1108,8 @@ another folder changes its area. An open list view follows a rename or move made
 
 What another app puts on the clipboard, titles only or notes too, varies and hasn't been checked.
 
-**Finding lists:** bookmarking the lists you use often is the simplest way to reach them. This
-needs no code.
+**Finding lists:** the [Lists tab](2026-12-22-lists-tab-design.md) names them all, and bookmarks
+reach the ones you use often.
 
 ## Saving, outside changes, sync conflicts, undo
 
