@@ -32,9 +32,14 @@ export class ListsView extends ItemView {
 		this.contentEl.toggleClass('princelists-is-mobile', Platform.isMobile);
 		const { workspace, metadataCache, vault } = this.app;
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
-			// Indexing sends one of these per note, so notes that neither are nor were lists stop here.
-			if (this.shown.has(file.path) || isMarkerValue(cache.frontmatter)) this.draw();
+			if (this.shown.has(file.path) !== isMarkerValue(cache.frontmatter)) this.draw();
 		}));
+		// A tab restored at startup can open before the notes are indexed; later rounds follow every edit.
+		const indexed = metadataCache.on('resolved', () => {
+			metadataCache.offref(indexed);
+			this.draw();
+		});
+		this.registerEvent(indexed);
 		this.registerEvent(vault.on('rename', (file, oldPath) => {
 			if (this.shown.has(oldPath)) this.draw({ from: oldPath, to: file.path });
 		}));
@@ -70,6 +75,7 @@ export class ListsView extends ItemView {
 			return;
 		}
 		const namesEl = this.contentEl.createEl('ul', { cls: 'princelists-lists-names' });
+		let refocusEl: HTMLElement | null = null;
 		for (const row of rows) {
 			const button = namesEl.createEl('li').createEl('button', {
 				cls: LIST_NAME_BUTTON_CLASS,
@@ -77,8 +83,10 @@ export class ListsView extends ItemView {
 				attr: { [LIST_PATH_ATTR]: row.path },
 			});
 			if (row.active) button.setAttr('aria-current', 'true');
-			if (row.path === refocusPath) button.focus({ preventScroll: true });
+			if (row.path === refocusPath) refocusEl = button;
 		}
+		// Focusing lays the page out, and a half-filled list would lose its scroll position.
+		refocusEl?.focus({ preventScroll: true });
 	}
 
 	private openClicked(evt: MouseEvent): void {
