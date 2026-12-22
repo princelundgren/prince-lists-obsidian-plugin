@@ -30,12 +30,14 @@ builder may revisit it. Step one's rules still hold.
   `princelists-lists` and its name "Lists". It is static (`navigation` false), as the sidebar
   Schedule is, so a list opens in the main area.
 - **It opens when asked (call):** from the command "Open lists" (`open-lists`) and from an "Add to
-  sidebar" button in the settings, named "Lists in sidebar". Turning the plugin on doesn't add it.
+  sidebar" button in the settings, named "Lists in sidebar". Both show a tab that is
+  already open instead of adding another. Turning the plugin on doesn't add it.
 - **It names every note with the list marker,** in the order and with the folder names for
   duplicates that Move to list… uses. A vault without lists says "No lists yet."
 - **Clicking a name opens that list,** with Cmd or Ctrl in a new tab. The active list is marked.
 - **It follows the vault** through the metadata cache's `changed` event and the vault's `rename` and
-  `delete`, and the active list through the workspace's `active-leaf-change` and `file-open`. It draws
+  `delete`, and the active list through the workspace's `active-leaf-change` and `file-open`. The
+  cache's first `resolved` fills a tab restored at startup before the notes were indexed. It draws
   again only when what it shows changes, and keeps keyboard focus on its name. It never writes when
   it opens or updates.
 
@@ -51,7 +53,8 @@ builder may revisit it. Step one's rules still hold.
   the name stays in sight. The list the item comes from is not a target. The tab scrolls at its edges.
   Releasing on no name, or Escape, moves nothing.
 - **A sorted list takes a drop (call),** unlike a sorted pane, since the drop aims at no row.
-- **Same window only,** as dragging across panes. An embedded list's items can't be dragged there.
+- **Same window only,** as dragging across panes. An embedded list's items can't be dragged
+  onto the tab.
 
 ## Devices
 
