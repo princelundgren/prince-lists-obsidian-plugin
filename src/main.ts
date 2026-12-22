@@ -1,5 +1,5 @@
 import { FileView, MarkdownView, normalizePath, Notice, Plugin, TFile, TFolder } from 'obsidian';
-import { RIBBON_ICON, SCHEDULE_ICON, VIEW_TYPE_LIST, VIEW_TYPE_SCHEDULE } from './constants';
+import { RIBBON_ICON, SCHEDULE_ICON, VIEW_TYPE_LIST, VIEW_TYPE_LISTS, VIEW_TYPE_SCHEDULE } from './constants';
 import { archiveDelayHoursOf, archiveDelayMs } from './core/archive';
 import { buttonPlatformsOf } from './core/button-platforms';
 import { DEFAULT_OVERDUE_COLOR, DEFAULT_TODAY_COLOR, DEFAULT_UPCOMING_COLOR } from './core/day-color';
@@ -30,6 +30,7 @@ import {
 import { CalendarSyncEngine } from './obsidian/calendar-sync';
 import { createList, openNewList } from './obsidian/create-list';
 import { openInsertEmbeddedList } from './obsidian/insert-embedded-list';
+import { openLists } from './obsidian/open-lists';
 import {
 	GOOGLE_AUTH_PROTOCOL_ACTION,
 	GoogleAuthFlow,
@@ -47,6 +48,7 @@ import { openFilter } from './view/filter';
 import { toggleGalleryView } from './view/gallery-toggle';
 import { ListBlock } from './view/list-block';
 import { syncAddButtons, syncButtons } from './view/list-buttons';
+import { ListsView } from './view/lists-view';
 import { canEditActiveTableAsMarkdown, editActiveTableAsMarkdown } from './view/notes-table';
 import { PrinceListView } from './view/list-view';
 import { ScheduleView } from './view/schedule-view';
@@ -151,6 +153,7 @@ export default class PrinceListsPlugin extends Plugin {
 				setByList: (on) => void this.groupScheduleByList(on),
 			}),
 		);
+		this.registerView(VIEW_TYPE_LISTS, (leaf) => new ListsView(leaf));
 		this.registerMarkdownCodeBlockProcessor('princelists', (source, el, ctx) =>
 			ctx.addChild(new ListBlock(this.app, el, source, ctx.sourcePath, this.archiveDelay, this.overdueLook)),
 		);
@@ -177,6 +180,11 @@ export default class PrinceListsPlugin extends Plugin {
 			id: 'open-schedule',
 			name: 'Open schedule',
 			callback: () => void openSchedule(this.app.workspace),
+		});
+		this.addCommand({
+			id: 'open-lists',
+			name: 'Open lists',
+			callback: () => void openLists(this.app.workspace),
 		});
 		this.addCommand({
 			id: 'create-schedule-note',

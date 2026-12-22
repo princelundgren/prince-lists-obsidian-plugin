@@ -21,6 +21,7 @@ import {
 	type GoogleSettingsAuth,
 } from './calendar-settings';
 import type { CalendarSyncEngine } from './calendar-sync';
+import { openLists } from './open-lists';
 import { openSchedule } from './open-schedule';
 import type { OverdueLook } from './overdue-look';
 
@@ -221,6 +222,14 @@ export class PrinceListsSettingTab extends PluginSettingTab {
 						name: 'Tag strip',
 						desc: 'The row of tags to filter by, in lists and the Schedule.',
 						control: { type: 'dropdown', key: 'tagStrip', defaultValue: DEFAULT_SETTINGS.tagStrip, options: withDefaultOption(TAG_STRIP_NAMES, DEFAULT_SETTINGS.tagStrip) },
+					},
+					{
+						name: 'Lists in sidebar',
+						desc: 'Adds a tab to the left sidebar that names every list. On desktop, drop items on a name to move them there.',
+						aliases: ['Lists tab'],
+						render: (setting) => {
+							setting.addButton((button) => button.setButtonText('Add to sidebar').onClick(() => void openLists(this.app.workspace)));
+						},
 					},
 				],
 			},

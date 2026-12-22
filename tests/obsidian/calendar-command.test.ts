@@ -11,6 +11,7 @@ vi.mock('obsidian', () => {
 	class FuzzySuggestModal {}
 	class AbstractInputSuggest {}
 	class FileView {}
+	class ItemView {}
 	class TextFileView extends FileView {}
 	class MarkdownView extends FileView {}
 	class MarkdownRenderChild extends Component {}
@@ -46,6 +47,7 @@ vi.mock('obsidian', () => {
 		Events,
 		FileView,
 		FuzzySuggestModal,
+		ItemView,
 		MarkdownRenderChild,
 		MarkdownView,
 		Modal,
@@ -104,6 +106,11 @@ describe('send-all-reminders-again command', () => {
 		plugin.onunload();
 		sendAllSpy.mockRestore();
 		vi.unstubAllGlobals();
+	});
+
+	test('registers the Lists tab and its command, whose IDs never change', () => {
+		expect(Reflect.get(plugin, 'registerView')).toHaveBeenCalledWith('princelists-lists', expect.any(Function));
+		expect(commands.find((each) => each.id === 'open-lists')?.name).toBe('Open lists');
 	});
 
 	test('registers Sync all reminders now with checkCallback that hides when calendar sync is off', () => {
