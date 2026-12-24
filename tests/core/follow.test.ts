@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'vitest';
+import { CollapsedHeadings } from '../../src/core/collapsed';
 import { NO_LINES_MOVED, followLine, followRange, mapRange, moveEdit, ownEdit, type OwnEdit } from '../../src/core/follow';
 import { deleteItem, insertItem, toggleItem } from '../../src/core/edit-items';
 import { ListEditing } from '../../src/core/editing';
 import { joinLines, splitLines } from '../../src/core/lines';
+import { planPasteItems } from '../../src/core/paste';
+import { RowSelection } from '../../src/core/selection';
 import { contentStartOf, list, notesEditor, saveWholeListNote } from './edit-helpers';
 
 const FRONTMATTER = '---\nprincelists: true\n---\n';
@@ -21,9 +24,46 @@ describe('followLine', () => {
 		expect(followLine(5, { start: 5, delta: 1, kind: 'insert' })).toBe(6);
 		expect(followLine(4, { start: 5, delta: 1, kind: 'insert' })).toBe(4);
 	});
-	test('a delete drops the line it starts at', () => {
-		expect(followLine(5, { start: 5, delta: -3, kind: 'delete' })).toBeNull();
-		expect(followLine(9, { start: 5, delta: -3, kind: 'delete' })).toBe(6);
+	test('a delete drops every line in its deleted run and shifts lines after it', () => {
+		const del: OwnEdit = { start: 5, delta: -3, kind: 'delete' };
+		expect(followLine(4, del)).toBe(4);
+		expect(followLine(5, del)).toBeNull();
+		expect(followLine(6, del)).toBeNull();
+		expect(followLine(7, del)).toBeNull();
+		expect(followLine(8, del)).toBe(5);
+		expect(followLine(9, del)).toBe(6);
+		// A delete that leaves a separator line in its place (delta 0) still drops its start line.
+		expect(followLine(5, { start: 5, delta: 0, kind: 'delete' })).toBeNull();
+		expect(followLine(6, { start: 5, delta: 0, kind: 'delete' })).toBe(6);
+	});
+
+	test('undoing a multi-line paste drops selected, open-card and collapsed state on later pasted lines', () => {
+		const base = `${FRONTMATTER}- [ ] a\n- [ ] b\n`;
+		const editing = new ListEditing((t) => contentStartOf(splitLines(t)));
+		editing.text = base;
+		const selection = new RowSelection(editing);
+		const collapsed = new CollapsedHeadings(editing);
+
+		const pasted = planPasteItems(base, 3, { after: 4 }, '- [ ] P1\n- [ ] P2\n## H\n');
+		if (!pasted) throw new Error('expected paste plan');
+		editing.applyOwn(pasted.next, pasted.edit);
+
+		// Line 5: P1, line 6: P2, line 7: blank before heading, line 8: ## H.
+		editing.open(6);
+		selection.toggle(6);
+		collapsed.toggle(8);
+		expect(editing.selected).toBe(6);
+		expect(selection.lines()).toEqual([6]);
+		expect([...collapsed.lines()]).toEqual([8]);
+
+		const undo = editing.history.undo(editing.text);
+		if (!undo) throw new Error('expected undo step');
+		editing.applyOwn(undo.next, undo.edit);
+
+		expect(editing.text).toBe(base);
+		expect(editing.selected).toBeNull();
+		expect(selection.lines()).toEqual([]);
+		expect([...collapsed.lines()]).toEqual([]);
 	});
 });
 

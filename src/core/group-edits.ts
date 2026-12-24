@@ -1,6 +1,6 @@
 import { RepeatingItemError, toggleItem } from './edit-items';
 import { headingText } from './display';
-import { followLine, moveEdit, type OwnEdit } from './follow';
+import { followLine, moveEdit } from './follow';
 import type { PlannedGroupEdit } from './group-actions';
 import { isDoneStatus, parseItemLine } from './item-line';
 import { joinLines, splitLines } from './lines';
@@ -210,7 +210,7 @@ export function planGroupDelete(text: string, contentStart: number, rows: readon
 		const step = planItemDelete(running, contentStart, at) ?? planHeadingDelete(running, contentStart, at);
 		if (!step) return null;
 		running = step.next;
-		where = where.map((line) => (line === null ? null : afterDelete(line, step.edit)));
+		where = where.map((line) => (line === null ? null : followLine(line, step.edit)));
 	}
 	return { next: running, edit: moveEdit(where) };
 }
@@ -239,10 +239,4 @@ export function countPhrase(items: number, headings: number): string {
 /** Whether a section's heading is on `line`. */
 export function isHeading(model: ListModel, line: number): boolean {
 	return model.sections.some((section) => section.headingLine === line);
-}
-
-// A delete removes the run of lines from its start; followLine alone keeps the rest of the run.
-function afterDelete(line: number, edit: OwnEdit): number | null {
-	if (edit.kind === 'delete' && line >= edit.start && line < edit.start - edit.delta) return null;
-	return followLine(line, edit);
 }
