@@ -41,6 +41,7 @@ import { OverdueLook } from './obsidian/overdue-look';
 import { addScheduleTab, createScheduleNote, openNewScheduleNote, openSchedule } from './obsidian/open-schedule';
 import { DEFAULT_SETTINGS, type PrinceListsSettings, PrinceListsSettingTab } from './obsidian/settings';
 import { openAsList, openAsMarkdown, openAsSchedule, registerAutoSwitch } from './obsidian/switch';
+import { registerTabTitleRepair } from './obsidian/tab-titles';
 import { canTurnIntoList, turnIntoList } from './obsidian/turn-into-list';
 import { canTurnIntoNote, turnIntoNote } from './obsidian/turn-into-note';
 import { openFilter } from './view/filter';
@@ -155,6 +156,7 @@ export default class PrinceListsPlugin extends Plugin {
 			ctx.addChild(new ListBlock(this.app, el, source, ctx.sourcePath, this.archiveDelay, this.overdueLook)),
 		);
 		registerAutoSwitch(this);
+		registerTabTitleRepair(this);
 		registerCalendarEvents(this, this.calendarSync);
 
 		this.addCommand({

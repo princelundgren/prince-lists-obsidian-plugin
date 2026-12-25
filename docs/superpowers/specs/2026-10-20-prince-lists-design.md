@@ -1379,6 +1379,9 @@ From here on the document is for the builder.
     `false` and every load passes `true` is observed.
 - **On restart, background tabs may be deferred views.** Check `instanceof` before calling into
   the view.
+  - After the plugin reloads, as an update makes it do, Obsidian gives a background tab that was
+    loaded the view type as its title and a ghost icon, until it's opened. The plugin loads those
+    tabs with `loadIfDeferred()`; other deferred tabs stay deferred.
 - **Pane menu:** add the list view's own items by overriding `onPaneMenu`. Use `file-menu` only for
   "Open as list" among the view's own items, filtered on `leaf?.view instanceof MarkdownView`.
   - The `file-menu` item also requires `view.file === file`, because `file-menu` also fires for
