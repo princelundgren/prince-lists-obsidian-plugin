@@ -77,8 +77,8 @@ export function toGif(frames, out, page, screen, clip, scale = 1) {
 
 /**
  * Writes the frames to `out` as a VP9 WebM, cut and scaled as `toGif` does, and keeps the short
- * frames a GIF drops. The clip's size at `scale` must be even in both directions.
+ * frames a GIF drops. Its colors are converted to BT.709 and tagged so. The clip's size at `scale` must be even in both directions.
  */
 export function toWebm(frames, out, page, screen, clip, scale = 1) {
-	encodeFrames(frames, ['-vf', `${pageFilter(page, screen, clip, scale)},format=yuv420p`, '-fps_mode', 'vfr', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '33', out]);
+	encodeFrames(frames, ['-vf', `${pageFilter(page, screen, clip, scale)},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p`, '-fps_mode', 'vfr', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '33', out]);
 }
