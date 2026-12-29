@@ -2,7 +2,7 @@ export const VIEW_TYPE_LIST = 'princelists-view';
 export const MARKER_KEY = 'princelists';
 export const SCHEDULE_MARKER = 'schedule';
 export const VIEW_KEY = 'princelists-view';
-export const RIBBON_ICON = 'list-checks';
+export const RIBBON_ICON = 'list-todo';
 
 // MarkdownView's type, which obsidian.d.ts names in WorkspaceLeaf.isDeferred ("the `markdown` type").
 export const VIEW_TYPE_MARKDOWN = 'markdown';

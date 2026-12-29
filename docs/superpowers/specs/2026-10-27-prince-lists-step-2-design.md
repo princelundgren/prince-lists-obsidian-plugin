@@ -453,7 +453,7 @@ command. Nested blocks inside another list's notes keep the compact inline title
     get one each **(call)**. Within one, items go by day, then by reminder time as above, then by
     their order in the list. A list with no item shown gets no subheading, as empty groups hide
     while filtering.
-  - **A subheading shows (owner, 2026-12-08)** the plugin's `list-checks` icon in the checkboxes'
+  - **A subheading shows (owner, 2026-12-08; its icon, owner, 2026-12-29)** the plugin's `list-todo` icon in the checkboxes'
     column, so it doesn't read as an item, and the list's name smaller and muted so tasks stand out
     first. A list in a folder keeps its path in a top-placed tooltip on the list name and shows the
     folder inline only when two lists share the same name. A name or folder that wraps stays beside
