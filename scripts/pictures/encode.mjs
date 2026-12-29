@@ -4,8 +4,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// ffmpeg's GIFs tick at 25 frames a second, and it drops frames that land on the same tick.
-const SHORTEST_FRAME_MS = 40;
+// The GIFs' frames are timed in ticks of 1/25 s, and ffmpeg drops frames that land on the same tick.
+const GIF_RATE = 25;
+const SHORTEST_FRAME_MS = 1000 / GIF_RATE;
 
 function run(tool, args) {
 	try {
@@ -53,7 +54,7 @@ export function pageFilter(page, screen, clip = { x: 0, y: 0, ...page }, scale =
 }
 
 /** Encodes the frames, timed by `ms` in ticks of 1/`rate` s, as ffmpeg's `output` arguments say. */
-function encodeFrames(frames, output, rate = 25) {
+function encodeFrames(frames, output, rate) {
 	const folder = mkdtempSync(join(tmpdir(), 'princelists-frames-'));
 	try {
 		const list = join(folder, 'frames.txt');
@@ -73,7 +74,7 @@ function encodeFrames(frames, output, rate = 25) {
  * its `ms`. A frame too short for a GIF's tick is dropped, and the next one takes its time.
  */
 export function toGif(frames, out, page, screen, clip, scale = 1) {
-	encodeFrames(mergeShortFrames(frames, SHORTEST_FRAME_MS), ['-vf', `${pageFilter(page, screen, clip, scale)},split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none`, '-fps_mode', 'vfr', '-loop', '0', out]);
+	encodeFrames(mergeShortFrames(frames, SHORTEST_FRAME_MS), ['-vf', `${pageFilter(page, screen, clip, scale)},split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none`, '-fps_mode', 'vfr', '-loop', '0', out], GIF_RATE);
 }
 
 /**
