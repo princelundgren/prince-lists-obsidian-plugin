@@ -20,7 +20,7 @@ const scene = {
 	// The list's pane alone, about 600 wide beside the file explorer.
 	page: { width: 840, height: 603 },
 	clip: paneClip,
-	scale: 1,
+	scale: 2,
 	theme: 'dark',
 	async setup(session) {
 		await setFolders(session, ['Home', 'Media', 'Projects', 'Travel']);
