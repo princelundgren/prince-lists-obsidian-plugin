@@ -1,6 +1,6 @@
 ---
 status: building
-verified: 2026-12-28
+verified: 2026-12-29
 governs: [.github/workflows/ai-review.yml, .github/workflows/obsidian-review.yml, .github/workflows/oauth-proxy.yml]
 ---
 
@@ -15,7 +15,7 @@ Decisions are marked **(owner)** and **(call)** as in the main design.
 ## What it does
 
 - **Automatic review on ready pull requests.** `ai-review.yml` calls
-  [prince-gemini-pr-review-workflow](https://github.com/princelundgren/prince-gemini-pr-review-workflow)
+  [prince-ai-review-workflow](https://github.com/princelundgren/prince-ai-review-workflow)
   at `v1` on every ready pull request push (`opened`, `synchronize`, `reopened`, `ready_for_review`),
   canceling an in-progress review on a new push. The called job runs only for the maintainer's
   account (id 4346800), skips a fork's, a draft and a bot's pull request, and never gates a merge.
@@ -30,7 +30,7 @@ Decisions are marked **(owner)** and **(call)** as in the main design.
 - **One maintainer.** A first pass catches broken rules and drift from the design before the
   owner reads the change.
 - **A shared review, not a copy (owner, 2026-11-18).** Several repositories use the same shared
-  review workflow (`prince-gemini-pr-review-workflow` at `v1`), so a fix to it lands once and
+  review workflow (`prince-ai-review-workflow` at `v1`), so a fix to it lands once and
   reaches this repository without a local workflow change.
 
 ## Trust model
@@ -56,7 +56,7 @@ The review's settings below are the shared workflow's (`v1`).
   the release workflow. Only the repository admin role bypasses it.
 - **Actions** require approval for runs from outside contributors' fork pull requests, and allow
   only GitHub's own actions (not other verified creators) and the patterns below:
-  - `princelundgren/prince-gemini-pr-review-workflow/*` for the AI pull request review
+  - `princelundgren/prince-ai-review-workflow/*` for the AI pull request review
     (`ai-review.yml`).
   - `princelundgren/prince-ssm-secrets-action@*` and `aws-actions/configure-aws-credentials@*` for
     reading secrets from AWS SSM over OIDC inside the called review workflow.

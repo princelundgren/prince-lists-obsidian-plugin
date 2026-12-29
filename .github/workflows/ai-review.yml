@@ -18,10 +18,10 @@ jobs:
     review:
         permissions:
             contents: read
-            pull-requests: write
+            pull-requests: read
             id-token: write
         # @v1 moves on purpose: only the maintainer of the called repository can move its v* tags
         # (a tag ruleset), and the called workflow pins its own actions by SHA.
-        uses: princelundgren/prince-gemini-pr-review-workflow/.github/workflows/ai-review.yml@v1
+        uses: princelundgren/prince-ai-review-workflow/.github/workflows/ai-review.yml@v1
         secrets:
             CI_SECRETS_AWS_ACCOUNT: ${{ secrets.CI_SECRETS_AWS_ACCOUNT }}
