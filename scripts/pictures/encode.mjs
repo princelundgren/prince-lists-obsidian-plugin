@@ -1,4 +1,4 @@
-// Encodes the scenes' PNGs: stills as lossless WebP, recordings as GIFs.
+// Encodes the scenes' PNGs: stills as lossless WebP, recordings as GIFs and WebMs.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -52,21 +52,33 @@ export function pageFilter(page, screen, clip = { x: 0, y: 0, ...page }, scale =
 	return `crop=${across(width)}:${down(height)}:${across(x)}:${down(y)},scale=${width * scale}:${height * scale}:flags=lanczos`;
 }
 
+/** Encodes the frames, each shown for its `ms`, as ffmpeg's `output` arguments say. */
+function encodeFrames(frames, output) {
+	const folder = mkdtempSync(join(tmpdir(), 'princelists-frames-'));
+	try {
+		const list = join(folder, 'frames.txt');
+		const lines = frames.flatMap(({ file, ms }) => [`file '${file.replaceAll("'", "'\\''")}'`, `duration ${ms / 1000}`]);
+		// The concat demuxer ignores the last frame's duration unless that frame is listed again.
+		writeFileSync(list, `${[...lines, lines.at(-2)].join('\n')}\n`);
+		run('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, ...output]);
+	} finally {
+		rmSync(folder, { recursive: true, force: true });
+	}
+}
+
 /**
  * Writes the PNG frames of the `screen` to `out` as a looping GIF of the `clip`, or of the whole
  * `page` without one, at `scale` pixels to each CSS pixel, with one palette, each frame shown for
  * its `ms`. A frame too short for a GIF's tick is dropped, and the next one takes its time.
  */
 export function toGif(frames, out, page, screen, clip, scale = 1) {
-	const folder = mkdtempSync(join(tmpdir(), 'princelists-gif-'));
-	try {
-		const list = join(folder, 'frames.txt');
-		const lines = mergeShortFrames(frames, SHORTEST_FRAME_MS).flatMap(({ file, ms }) => [`file '${file.replaceAll("'", "'\\''")}'`, `duration ${ms / 1000}`]);
-		// The concat demuxer ignores the last frame's duration unless that frame is listed again.
-		writeFileSync(list, `${[...lines, lines.at(-2)].join('\n')}\n`);
-		run('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list,
-			'-vf', `${pageFilter(page, screen, clip, scale)},split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none`, '-fps_mode', 'vfr', '-loop', '0', out]);
-	} finally {
-		rmSync(folder, { recursive: true, force: true });
-	}
+	encodeFrames(mergeShortFrames(frames, SHORTEST_FRAME_MS), ['-vf', `${pageFilter(page, screen, clip, scale)},split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none`, '-fps_mode', 'vfr', '-loop', '0', out]);
+}
+
+/**
+ * Writes the frames to `out` as a VP9 WebM, cut and scaled as `toGif` does, and keeps the short
+ * frames a GIF drops. The clip's size at `scale` must be even in both directions.
+ */
+export function toWebm(frames, out, page, screen, clip, scale = 1) {
+	encodeFrames(frames, ['-vf', `${pageFilter(page, screen, clip, scale)},format=yuv420p`, '-fps_mode', 'vfr', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '33', out]);
 }

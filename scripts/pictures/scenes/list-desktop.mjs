@@ -21,6 +21,7 @@ const scene = {
 	page: { width: 840, height: 603 },
 	clip: paneClip,
 	scale: 2,
+	webm: true,
 	theme: 'dark',
 	async setup(session) {
 		await setFolders(session, ['Home', 'Media', 'Projects', 'Travel']);

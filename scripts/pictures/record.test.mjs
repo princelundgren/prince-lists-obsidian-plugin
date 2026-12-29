@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { record } from './record.mjs';
+import { record, recordGif } from './record.mjs';
+import listDesktop from './scenes/list-desktop.mjs';
 
 // Stands in for a session: remembers what's sent, and paints a frame only when a test calls `paint`.
 function fakeSession() {
@@ -49,6 +50,28 @@ test('record has every frame saved when it returns, and saves none that arrive a
 		assert.deepEqual(readdirSync(folder), ['frame-00000.png']);
 		assert.equal(session.sent.filter((method) => method === 'Page.screencastFrameAck').length, 2);
 	} finally {
+		rmSync(folder, { recursive: true, force: true });
+	}
+});
+
+// Stands in for ffmpeg, which CI's runner lacks: writes its arguments to the output file, the last
+// one. It's a shell script, so the test skips Windows.
+test('recordGif also writes the list picture as a VP9 WebM at twice its size', { skip: process.platform === 'win32' }, async () => {
+	const folder = mkdtempSync(join(tmpdir(), 'princelists-record-test-'));
+	const path = process.env.PATH;
+	try {
+		writeFileSync(join(folder, 'ffmpeg'), '#!/bin/sh\nfor out; do :; done\necho "$@" > "$out"\n');
+		chmodSync(join(folder, 'ffmpeg'), 0o755);
+		process.env.PATH = `${folder}${delimiter}${path}`;
+		const session = fakeSession();
+		const scene = { ...listDesktop, clip: { x: 0, y: 0, width: 596, height: 536 } };
+
+		await recordGif(session, scene, folder, async () => session.paint(''));
+
+		const args = readFileSync(join(folder, 'list-desktop.webm'), 'utf8');
+		assert.match(args, /scale=1192:1072:\S*,format=yuv420p .*-c:v libvpx-vp9/);
+	} finally {
+		process.env.PATH = path;
 		rmSync(folder, { recursive: true, force: true });
 	}
 });
