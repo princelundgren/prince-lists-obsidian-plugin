@@ -42,7 +42,9 @@ The review's settings below are the shared workflow's (`v1`).
 - **No approvals and no pushes.** The review only posts comments; it never approves, commits or
   pushes, and never gates a merge. The owner merges, or an agent the owner asks to.
 - **Untrusted text.** The review reads the pull request's title, description, commit messages and
-  diff, written by the maintainer. Limited token permissions bound what a prompt injection could do.
+  diff, written by the maintainer. An external runner posts it with a token of the maintainer's, not
+  the job's, which only reads the pull request. The model is never given a GitHub token and its only
+  tool hands back its answer, so injected text can at most steer what the review says.
 
 ## Since going public (2026-10-22)
 
