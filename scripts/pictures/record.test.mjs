@@ -74,7 +74,7 @@ test('recordGif also writes the list picture as a VP9 WebM at twice its size, wi
 
 		const args = readFileSync(join(folder, 'list-desktop.webm'), 'utf8');
 		assert.match(args, /scale=1192:1072:\S*out_color_matrix=bt709\S*,format=yuv420p .*-c:v libvpx-vp9/);
-		assert.match(args, /frame-00000\.png/);
+		assert.match(args, /frame-00000\.png'\noption framerate 1000\n/);
 		assert.doesNotMatch(readFileSync(join(folder, 'list-desktop.gif'), 'utf8'), /frame-00000\.png/);
 	} finally {
 		process.env.PATH = path;

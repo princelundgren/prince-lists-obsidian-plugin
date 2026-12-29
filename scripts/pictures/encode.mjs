@@ -52,14 +52,15 @@ export function pageFilter(page, screen, clip = { x: 0, y: 0, ...page }, scale =
 	return `crop=${across(width)}:${down(height)}:${across(x)}:${down(y)},scale=${width * scale}:${height * scale}:flags=lanczos`;
 }
 
-/** Encodes the frames, each shown for its `ms`, as ffmpeg's `output` arguments say. */
-function encodeFrames(frames, output) {
+/** Encodes the frames, timed by `ms` in ticks of 1/`rate` s, as ffmpeg's `output` arguments say. */
+function encodeFrames(frames, output, rate = 25) {
 	const folder = mkdtempSync(join(tmpdir(), 'princelists-frames-'));
 	try {
 		const list = join(folder, 'frames.txt');
-		const lines = frames.flatMap(({ file, ms }) => [`file '${file.replaceAll("'", "'\\''")}'`, `duration ${ms / 1000}`]);
+		const entry = ({ file }) => [`file '${file.replaceAll("'", "'\\''")}'`, `option framerate ${rate}`];
+		const lines = frames.flatMap((frame) => [...entry(frame), `duration ${frame.ms / 1000}`]);
 		// The concat demuxer ignores the last frame's duration unless that frame is listed again.
-		writeFileSync(list, `${[...lines, lines.at(-2)].join('\n')}\n`);
+		writeFileSync(list, `${[...lines, ...entry(frames.at(-1))].join('\n')}\n`);
 		run('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, ...output]);
 	} finally {
 		rmSync(folder, { recursive: true, force: true });
@@ -77,8 +78,9 @@ export function toGif(frames, out, page, screen, clip, scale = 1) {
 
 /**
  * Writes the frames to `out` as a VP9 WebM, cut and scaled as `toGif` does, and keeps the short
- * frames a GIF drops. Its colors are converted to BT.709 and tagged so. The clip's size at `scale` must be even in both directions.
+ * frames a GIF drops. Its colors are converted with the BT.709 matrix, which is tagged; primaries
+ * and transfer aren't. The clip's size at `scale` must be even in both directions.
  */
 export function toWebm(frames, out, page, screen, clip, scale = 1) {
-	encodeFrames(frames, ['-vf', `${pageFilter(page, screen, clip, scale)},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p`, '-fps_mode', 'vfr', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '33', out]);
+	encodeFrames(frames, ['-vf', `${pageFilter(page, screen, clip, scale)},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p`, '-fps_mode', 'vfr', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '33', out], 1000);
 }
