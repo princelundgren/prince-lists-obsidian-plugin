@@ -255,7 +255,7 @@ test("lineIndexAt maps a character offset to its line", () => {
 - Consumes: `lineIndexAt`.
 - Produces:
   - `VIEW_TYPE_LIST = "princelists-view"`, `MARKER_KEY = "princelists"` and
-    `RIBBON_ICON = "list-checks"`, in `src/constants.ts`.
+    `RIBBON_ICON = "list-todo"`, in `src/constants.ts`.
   - `isMarkerValue(yaml: unknown): boolean`, in `src/core/frontmatter.ts`. It is true only when
     `yaml` is an object whose `princelists` property is `=== true`.
   - `isListText(text: string): boolean` and `contentStartLine(text: string): number`, in
