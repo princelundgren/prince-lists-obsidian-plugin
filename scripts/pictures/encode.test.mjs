@@ -31,3 +31,8 @@ test('pageFilter cuts a frame down to the clip, in whole pixels, wherever it is 
 	assert.equal(pageFilter({ width: 720, height: 603 }, { width: 1440, height: 1206 }, { x: 244.4, y: 40, width: 475.6, height: 537 }),
 		`crop=iw*${476 / 1440}:ih*${537 / 1206}:iw*${244 / 1440}:ih*${40 / 1206},scale=476:537:flags=lanczos`);
 });
+
+test('pageFilter writes the clip at the scale asked for, so a picture stays sharp on a dense screen', () => {
+	assert.equal(pageFilter({ width: 720, height: 603 }, { width: 1440, height: 1206 }, { x: 244, y: 40, width: 476, height: 537 }, 2),
+		`crop=iw*${476 / 1440}:ih*${537 / 1206}:iw*${244 / 1440}:ih*${40 / 1206},scale=952:1074:flags=lanczos`);
+});

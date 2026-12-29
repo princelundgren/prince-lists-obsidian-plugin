@@ -38,7 +38,7 @@ Already have a note with checkboxes? Right-click it and choose **Turn into list*
 
 Tick, drag and add items right where they go.
 
-![In a todo list in Obsidian, two items are ticked and one is dragged up, then the floating + is dragged into the list, and the item it adds there gets a title, a day, a star and notes with a short list](https://raw.githubusercontent.com/princelundgren/prince-lists-obsidian-plugin/main/docs/images/list-desktop.gif)
+<img src="https://raw.githubusercontent.com/princelundgren/prince-lists-obsidian-plugin/main/docs/images/list-desktop.gif" alt="In a todo list in Obsidian, two items are ticked and one is dragged up, then the floating + is dragged into the list, and the item it adds there gets a title, a day, a star and notes with a short list" width="596">
 
 ### Sections and text
 

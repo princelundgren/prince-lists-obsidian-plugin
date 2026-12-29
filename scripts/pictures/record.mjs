@@ -46,7 +46,7 @@ export async function recordGif(session, scene, out, act) {
 	const folder = await mkdtemp(join(tmpdir(), 'princelists-gif-'));
 	try {
 		const { frames, screen } = await record(session, act, folder);
-		toGif(frames, join(out, `${scene.name}.gif`), scene.page, screen, clip);
+		toGif(frames, join(out, `${scene.name}.gif`), scene.page, screen, clip, scene.scale);
 	} finally {
 		await rm(folder, { recursive: true, force: true });
 	}
