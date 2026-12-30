@@ -2,7 +2,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { toGif } from './encode.mjs';
+import { toGif, toWebm } from './encode.mjs';
 import { clipOf } from './page.mjs';
 
 /**
@@ -39,7 +39,7 @@ export async function record(session, act, folder) {
 
 /**
  * Records `act` and saves it as `<out>/<scene name>.gif`: the scene's clip, taken before `act`
- * runs, or else its whole page.
+ * runs, or else its whole page. A scene with `webm` set also gets `<out>/<scene name>.webm`.
  */
 export async function recordGif(session, scene, out, act) {
 	const clip = await clipOf(session, scene);
@@ -47,6 +47,7 @@ export async function recordGif(session, scene, out, act) {
 	try {
 		const { frames, screen } = await record(session, act, folder);
 		toGif(frames, join(out, `${scene.name}.gif`), scene.page, screen, clip, scene.scale);
+		if (scene.webm) toWebm(frames, join(out, `${scene.name}.webm`), scene.page, screen, clip, scene.scale);
 	} finally {
 		await rm(folder, { recursive: true, force: true });
 	}
