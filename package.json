@@ -41,6 +41,6 @@
 		"@lezer/markdown": "^1.8.3",
 		"commonmark": "^0.31.2",
 		"ical.js": "^2.2.1",
-		"tsdav": "^2.5.2"
+		"tsdav": "^2.5.3"
 	}
 }
