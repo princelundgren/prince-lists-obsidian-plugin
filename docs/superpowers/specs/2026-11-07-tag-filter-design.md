@@ -144,7 +144,8 @@ every tagged part of a list is done, such as what is left to buy.
   rule in "An item's tags": a tag in its notes doesn't count.
 - **Alone, it shows only the items with no tag.** With tags lit, it adds them to the items matching the lit
   tags: `#frozen` and No tag show the `#frozen` items and the untagged ones, and hide the
-  `#pantry` ones.
+  `#pantry` ones. It goes with "Any tag" only
+  ([match any](2026-12-31-tag-match-any-design.md)) **(owner)**.
 - **Typed text and "Show starred only" still narrow** what it shows, as they narrow lit tags.
 - **Otherwise it is a lit tag (call):** the clear button turns it off, it isn't remembered, and
   Escape, the filter icon and the setting treat it as they treat lit tags. Once the strip has no

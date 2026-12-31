@@ -18,6 +18,8 @@ every lit tag, so lighting two stores usually shows nothing. This adds a switch 
   tag adds its items.
 - **It shows once two or more tags are lit (owner).** No tag doesn't count, since it already adds
   its items to the others **(call)**.
+- **No tag goes with "Any tag" only (owner):** pressing "All tags" puts No tag out, and lighting No
+  tag picks "Any tag", so "All tags" shows only items carrying every lit tag.
 - **A two-part switch, "Any tag" and "All tags" (owner),** both visible, the current one filled gray.
   A press picks that one. A single button naming only the current choice was unclear **(owner)**.
 - **It stands with "Clear tags" at the strip's right end, apart from the tags (owner),** and the two

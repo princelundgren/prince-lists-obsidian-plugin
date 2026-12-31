@@ -141,11 +141,12 @@ function pressOn(target: HTMLElement): { button: HTMLElement; press: StripPress 
 function litAfter(lit: LitTags, press: Exclude<StripPress, { kind: 'toggle' }>): LitTags {
 	switch (press.kind) {
 		case 'untagged':
-			return { ...lit, untagged: !lit.untagged };
+			// No tag adds items, so it goes with "Any tag" only.
+			return { ...lit, untagged: !lit.untagged, any: lit.any || !lit.untagged };
 		case 'tag':
 			return { ...lit, tags: toggleTag(lit.tags, press.tag) };
 		case 'match':
-			return { ...lit, any: press.any };
+			return { ...lit, any: press.any, untagged: press.any && lit.untagged };
 		case 'clear':
 			return NO_LIT_TAGS;
 	}

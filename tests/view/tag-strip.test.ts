@@ -270,6 +270,19 @@ describe('the Any tag / All tags switch', () => {
 		expect(view.litTags).toEqual({ tags: [], untagged: true, any: true });
 	});
 
+	test('"All tags" puts No tag out, so only items with all the tags show', () => {
+		const { view, press } = drawnView(['a', 'b'], { tags: ['a', 'b'], untagged: true, any: true });
+		press('All tags');
+		expect(view.litTags).toEqual({ tags: ['a', 'b'], untagged: false, any: false });
+	});
+
+	test('lighting No tag picks "Any tag"', () => {
+		const { view, press, match } = drawnView(['a', 'b'], two);
+		press('No tag');
+		expect(view.litTags).toEqual({ tags: ['a', 'b'], untagged: true, any: true });
+		expect(match()).toBe('Any tag');
+	});
+
 	test('puts promoted tags back before the switch when the strip expands', () => {
 		const strip = makeStrip(eight, { tags: ['g', 'h'], untagged: false, any: false });
 		clampTagStrip(strip, false);
