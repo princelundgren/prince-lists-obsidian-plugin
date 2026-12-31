@@ -38,7 +38,7 @@ export interface LitTags {
 	readonly tags: readonly string[];
 	/** No tag: the items with no tag show as well. */
 	readonly untagged: boolean;
-	/** "Match any": one lit tag is enough. */
+	/** "Any tag": one lit tag is enough. */
 	readonly any: boolean;
 }
 

@@ -252,7 +252,7 @@ describe('the Any tag / All tags switch', () => {
 		expect(view.litTags).toEqual({ tags: [], untagged: true, any: false });
 	});
 
-	test('puts promoted tags back before the button when the strip expands', () => {
+	test('puts promoted tags back before the switch when the strip expands', () => {
 		const strip = makeStrip(eight, { tags: ['g', 'h'], untagged: false, any: false });
 		clampTagStrip(strip, false);
 		clampTagStrip(strip, true);
