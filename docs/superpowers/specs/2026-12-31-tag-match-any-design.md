@@ -14,8 +14,8 @@ every lit tag, so lighting two stores usually shows nothing. This adds a switch 
 
 ## Design
 
-- **A switch in the strip (owner),** between "all" and "any". All is the default, so narrowing by two
-  tags works as before.
+- **A switch in the strip (owner),** between "any" and "all". Any is the default, so lighting a second
+  tag adds its items.
 - **It shows once two or more tags are lit (owner).** No tag doesn't count, since it already adds
   its items to the others **(call)**.
 - **A two-part switch, "Any tag" and "All tags" (owner),** both visible, the current one filled gray.
@@ -28,7 +28,7 @@ every lit tag, so lighting two stores usually shows nothing. This adds a switch 
 - **With "Any tag",** an item shows if it carries at least one lit tag, or no tag while No tag is
   lit. Inherited and nested tags count as they do today, and typed text and "Show starred only"
   still narrow the result.
-- **It isn't saved (call),** as lit tags aren't: a view opens on "all", and "Clear tags", or
+- **It isn't saved (call),** as lit tags aren't: a view opens on "any", and "Clear tags", or
   anything else that puts out every tag, returns to it. Turning a tag off keeps the choice.
 - **Lists and the Schedule (call),** wherever the strip is.
 - **Devices (call):** the same on desktop, tablet and phone. Its halves are buttons in a group named

@@ -43,7 +43,7 @@ export interface LitTags {
 }
 
 /** A strip with nothing lit. */
-export const NO_LIT_TAGS: LitTags = { tags: [], untagged: false, any: false };
+export const NO_LIT_TAGS: LitTags = { tags: [], untagged: false, any: true };
 
 /** Whether a tag or No tag is lit. */
 export function isAnyLit(lit: LitTags): boolean {

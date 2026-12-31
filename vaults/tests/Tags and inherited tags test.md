@@ -19,4 +19,4 @@ A text block with its own tag #text-only-tag (does not pass to items below).
 
 - [ ] Inherits only list tags
 - [ ] Inherits list tags and has inline tag #alpha
-- [ ] Light the alpha and beta tags, press Any tag, and check that items with either one show
+- [ ] Light the alpha and beta tags, check that items with either one show, then press All tags and check that only items with both show

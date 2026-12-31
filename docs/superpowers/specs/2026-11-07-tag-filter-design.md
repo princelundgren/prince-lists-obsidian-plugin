@@ -26,8 +26,8 @@ are used.
 
 - **A strip of the list's tags** sits between the list note and the rows. Tapping a tag shows only
   the items that carry it **(owner)**.
-- **Tags combine:** with two tags lit, only items carrying both show **(owner)**, unless "Any tag"
-  is chosen ([match any](2026-12-31-tag-match-any-design.md)).
+- **Tags combine:** with two tags lit, the items carrying either show, or with "All tags" only those
+  carrying both ([match any](2026-12-31-tag-match-any-design.md)) **(owner)**.
 - **No tag,** first in the strip, shows the items without a tag, alone or added to lit tags
   **(owner, #383)**.
 - **A setting** shows the strip always, the default, or only while the filter field is open
@@ -110,10 +110,8 @@ A text between items is filtered as an item is, here and under No tag
 
 - **Tapping a tag lights it,** and only items carrying it show. Tapping a lit tag turns it off
   **(owner)**.
-- **Tapping a second tag adds it (owner):** only items carrying every lit tag show, the default of
-  [match any](2026-12-31-tag-match-any-design.md). In the shop
-  that means turning #frozen off before turning #pantry on, which the owner accepted, since
-  narrowing (#pantry with #bulk) is the common case outside groceries.
+- **Tapping a second tag adds it (owner):** its items show as well. "All tags" narrows to the items
+  carrying every lit tag ([match any](2026-12-31-tag-match-any-design.md)).
 - **It filters as typed text does** (step two, "Cmd+F"): the same rules decide which headings,
   Schedule groups and content the plugin leaves alone show, and what shows when nothing matches.
   This design doesn't restate them, so it follows any change to them.

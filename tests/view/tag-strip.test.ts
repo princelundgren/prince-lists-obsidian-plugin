@@ -244,23 +244,30 @@ describe('the Any tag / All tags switch', () => {
 		expect(document.activeElement).toBe(lit());
 	});
 
-	test('keeps any while one tag is turned off and another lit', () => {
-		const { press, match } = drawnView(['a', 'b', 'c'], { ...two, any: true });
+	test('keeps all while one tag is turned off and another lit', () => {
+		const { press, match } = drawnView(['a', 'b', 'c'], two);
 		press('#b');
 		press('#c');
+		expect(match()).toBe('All tags');
+	});
+
+	test('opens on Any tag once a second tag is lit', () => {
+		const { press, match } = drawnView(['a', 'b'], NO_LIT_TAGS);
+		press('#a');
+		press('#b');
 		expect(match()).toBe('Any tag');
 	});
 
-	test('returns to all once the last tag is pressed out', () => {
-		const { view, press } = drawnView(['a'], { tags: ['a'], untagged: false, any: true });
+	test('returns to any once the last tag is pressed out', () => {
+		const { view, press } = drawnView(['a'], { tags: ['a'], untagged: false, any: false });
 		press('#a');
-		expect(view.litTags).toEqual(NO_LIT_TAGS);
+		expect(view.litTags).toEqual({ tags: [], untagged: false, any: true });
 	});
 
-	test('returns to all once the last tag is pressed out while No tag stays lit', () => {
-		const { view, press } = drawnView(['a'], { tags: ['a'], untagged: true, any: true });
+	test('returns to any once the last tag is pressed out while No tag stays lit', () => {
+		const { view, press } = drawnView(['a'], { tags: ['a'], untagged: true, any: false });
 		press('#a');
-		expect(view.litTags).toEqual({ tags: [], untagged: true, any: false });
+		expect(view.litTags).toEqual({ tags: [], untagged: true, any: true });
 	});
 
 	test('puts promoted tags back before the switch when the strip expands', () => {
