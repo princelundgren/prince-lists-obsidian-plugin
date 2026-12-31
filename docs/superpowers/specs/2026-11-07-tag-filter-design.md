@@ -144,8 +144,8 @@ every tagged part of a list is done, such as what is left to buy.
   strip, has no No tag. It stays when every item has a tag; lit, it then finds nothing.
 - **An item has no tag** when neither its own line nor its list or heading carries one, by the
   rule in "An item's tags": a tag in its notes doesn't count.
-- **Alone, it shows only the items with no tag.** With tags lit, it adds them to the items carrying
-  every lit tag: `#frozen` and No tag show the `#frozen` items and the untagged ones, and hide the
+- **Alone, it shows only the items with no tag.** With tags lit, it adds them to the items matching the lit
+  tags: `#frozen` and No tag show the `#frozen` items and the untagged ones, and hide the
   `#pantry` ones.
 - **Typed text and "Show starred only" still narrow** what it shows, as they narrow lit tags.
 - **Otherwise it is a lit tag (call):** the clear button turns it off, it isn't remembered, and
