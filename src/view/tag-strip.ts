@@ -6,7 +6,8 @@ import {
 	clampTagStrip,
 	CLEAR_TAGS_CLASS,
 	keepTagOrder,
-	MATCH_TOGGLE_CLASS,
+	MATCH_OPTION_CLASS,
+	MATCH_SWITCH_CLASS,
 	NO_TAG_CLASS,
 	STRIP_TAG_CLASS,
 	STRIP_TOGGLE_CLASS,
@@ -15,9 +16,10 @@ import {
 
 export const TAG_STRIP_CLASS = 'princelists-tag-strip';
 
-export { clampTagStrip, CLEAR_TAGS_CLASS, MATCH_TOGGLE_CLASS, NO_TAG_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS };
+export { clampTagStrip, CLEAR_TAGS_CLASS, MATCH_OPTION_CLASS, MATCH_SWITCH_CLASS, NO_TAG_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS };
 
 const tagOfButton = new WeakMap<HTMLElement, string>();
+const anyOfButton = new WeakMap<HTMLElement, boolean>();
 const stripWatchers = new WeakMap<FilterHost, { strip: HTMLElement; observer: ResizeObserver; width: number }>();
 const cleanupRegistered = new WeakSet<FilterHost>();
 
@@ -40,7 +42,7 @@ export function followTagStripMode(view: FilterHost): void {
 
 /**
  * Adds the strip of `tags` to `parent`, or nothing for no tags: No tag, then a toggle button per tag,
- * each pressed while `lit` holds it, then "Match all" or "Match any" while two tags are lit, and
+ * each pressed while `lit` holds it, then "Any tag" beside "All tags" while two tags are lit, and
  * "Clear tags" while anything is lit. The view's delegated
  * click listener hands a press on one to `stripClick`. Call `clampTagStripInView` once the strip is
  * in the page so long strips cap at two rows.
@@ -57,7 +59,7 @@ export function buildTagStrip(parent: HTMLElement, tags: readonly string[], lit:
 		buttons.push(button);
 	}
 	keepTagOrder(strip, buttons);
-	if (lit.tags.length >= 2) strip.createEl('button', { cls: MATCH_TOGGLE_CLASS, text: lit.any ? 'Match any' : 'Match all' });
+	if (lit.tags.length >= 2) addMatchSwitch(strip, lit.any);
 	if (!isAnyLit(lit)) return;
 	const clear = strip.createEl('button', { cls: CLEAR_TAGS_CLASS });
 	setIcon(clear, 'x');
@@ -107,20 +109,27 @@ function stopWatchingStrip(view: FilterHost): void {
 	stripWatchers.delete(view);
 }
 
+function addMatchSwitch(strip: HTMLElement, any: boolean): void {
+	const group = strip.createDiv({ cls: MATCH_SWITCH_CLASS, attr: { role: 'group' } });
+	addHiddenLabel(group, 'Items with');
+	anyOfButton.set(addToggle(group, MATCH_OPTION_CLASS, 'Any tag', any), true);
+	anyOfButton.set(addToggle(group, MATCH_OPTION_CLASS, 'All tags', !any), false);
+}
+
 function addToggle(strip: HTMLElement, cls: string, text: string, isLit: boolean): HTMLElement {
 	const button = strip.createEl('button', { cls, text, attr: { 'aria-pressed': String(isLit) } });
 	button.toggleClass('is-lit', isLit);
 	return button;
 }
 
-/** A press in the strip: on No tag, a tag, "Match all" / "Match any", "Clear tags", or "+N more" / "Show less". */
-type StripPress = { kind: 'untagged' } | { kind: 'tag'; tag: string } | { kind: 'match' } | { kind: 'clear' } | { kind: 'toggle' };
+/** A press in the strip: on No tag, a tag, "Any tag" / "All tags", "Clear tags", or "+N more" / "Show less". */
+type StripPress = { kind: 'untagged' } | { kind: 'tag'; tag: string } | { kind: 'match'; any: boolean } | { kind: 'clear' } | { kind: 'toggle' };
 
 function pressOn(target: HTMLElement): { button: HTMLElement; press: StripPress } | null {
-	const button = target.closest<HTMLElement>(`.${NO_TAG_CLASS}, .${STRIP_TAG_CLASS}, .${MATCH_TOGGLE_CLASS}, .${CLEAR_TAGS_CLASS}, .${STRIP_TOGGLE_CLASS}`);
+	const button = target.closest<HTMLElement>(`.${NO_TAG_CLASS}, .${STRIP_TAG_CLASS}, .${MATCH_OPTION_CLASS}, .${CLEAR_TAGS_CLASS}, .${STRIP_TOGGLE_CLASS}`);
 	if (!button) return null;
 	if (button.hasClass(NO_TAG_CLASS)) return { button, press: { kind: 'untagged' } };
-	if (button.hasClass(MATCH_TOGGLE_CLASS)) return { button, press: { kind: 'match' } };
+	if (button.hasClass(MATCH_OPTION_CLASS)) return { button, press: { kind: 'match', any: anyOfButton.get(button) === true } };
 	if (button.hasClass(CLEAR_TAGS_CLASS)) return { button, press: { kind: 'clear' } };
 	if (button.hasClass(STRIP_TOGGLE_CLASS)) return { button, press: { kind: 'toggle' } };
 	const tag = tagOfButton.get(button);
@@ -134,14 +143,14 @@ function litAfter(lit: LitTags, press: Exclude<StripPress, { kind: 'toggle' }>):
 		case 'tag':
 			return { ...lit, tags: toggleTag(lit.tags, press.tag) };
 		case 'match':
-			return { ...lit, any: !lit.any };
+			return { ...lit, any: press.any };
 		case 'clear':
 			return NO_LIT_TAGS;
 	}
 }
 
 /**
- * Lights or puts out No tag or the strip tag `target` is on, switches between all and any, clears
+ * Lights or puts out No tag or the strip tag `target` is on, picks any or all, clears
  * everything for "Clear tags", or
  * expands/collapses the strip, then draws `view` again. Returns whether `target` was on one of the
  * strip's buttons.
@@ -167,8 +176,8 @@ export function stripClick(view: FilterHost, target: HTMLElement): boolean {
 // stop working: it goes to the same button, else the strip's first, else the view.
 function focusStrip(view: FilterHost, press: StripPress): void {
 	if (press.kind === 'toggle' || press.kind === 'match') {
-		const cls = press.kind === 'toggle' ? STRIP_TOGGLE_CLASS : MATCH_TOGGLE_CLASS;
-		const button = view.contentEl.querySelector<HTMLElement>(`.${cls}`);
+		const selector = press.kind === 'toggle' ? `.${STRIP_TOGGLE_CLASS}` : `.${MATCH_OPTION_CLASS}.is-lit`;
+		const button = view.contentEl.querySelector<HTMLElement>(selector);
 		if (button) {
 			button.focus();
 			return;

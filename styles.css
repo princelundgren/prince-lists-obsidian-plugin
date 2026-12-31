@@ -1676,7 +1676,7 @@ button.princelists-clear-tags:not(:focus-visible),
 button.princelists-strip-tag:not(:focus-visible),
 button.princelists-strip-no-tag:not(:focus-visible),
 button.princelists-strip-toggle:not(:focus-visible),
-button.princelists-strip-match:not(:focus-visible),
+button.princelists-strip-match-option:not(:focus-visible),
 button.princelists-group-button:not(:focus-visible),
 button.princelists-find-button:not(:focus-visible),
 button.princelists-share-button:not(:focus-visible),
@@ -2222,7 +2222,7 @@ button.princelists-strip-tag.princelists-tag-hidden {
 }
 
 button.princelists-strip-toggle,
-button.princelists-strip-match {
+button.princelists-strip-match-option {
 	height: auto;
 	font-size: var(--tag-size);
 	font-weight: var(--font-medium);
@@ -2236,15 +2236,24 @@ button.princelists-strip-match {
 
 @media (hover: hover) {
 	button.princelists-strip-toggle:hover,
-	button.princelists-strip-match:hover {
+	button.princelists-strip-match-option:hover {
 		color: var(--text-normal);
 		background-color: var(--background-modifier-hover);
 	}
 }
 
+/* The two halves share one outline, so they read as one switch, not as tags. An inset shadow adds
+   no height to the strip's row. */
+.princelists-strip-match {
+	display: flex;
+	border-radius: var(--tag-radius);
+	box-shadow: inset 0 0 0 var(--border-width) var(--background-modifier-border);
+}
+
 /* After the hover rules, so a hover keeps it. */
 button.princelists-strip-tag.is-lit,
-button.princelists-strip-no-tag.is-lit {
+button.princelists-strip-no-tag.is-lit,
+button.princelists-strip-match-option.is-lit {
 	color: var(--text-on-accent);
 	background-color: var(--interactive-accent);
 	border-color: var(--interactive-accent);
@@ -2252,7 +2261,8 @@ button.princelists-strip-no-tag.is-lit {
 
 @media (hover: hover) {
 	button.princelists-strip-tag.is-lit:hover,
-	button.princelists-strip-no-tag.is-lit:hover {
+	button.princelists-strip-no-tag.is-lit:hover,
+	button.princelists-strip-match-option.is-lit:hover {
 		background-color: var(--interactive-accent-hover);
 		border-color: var(--interactive-accent-hover);
 	}

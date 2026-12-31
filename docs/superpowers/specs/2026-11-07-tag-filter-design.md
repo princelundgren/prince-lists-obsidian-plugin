@@ -26,7 +26,7 @@ are used.
 
 - **A strip of the list's tags** sits between the list note and the rows. Tapping a tag shows only
   the items that carry it **(owner)**.
-- **Tags combine:** with two tags lit, only items carrying both show **(owner)**, unless "Match any"
+- **Tags combine:** with two tags lit, only items carrying both show **(owner)**, unless "Any tag"
   is chosen ([match any](2026-12-31-tag-match-any-design.md)).
 - **No tag,** first in the strip, shows the items without a tag, alone or added to lit tags
   **(owner, #383)**.

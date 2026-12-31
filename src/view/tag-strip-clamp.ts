@@ -1,6 +1,7 @@
 export const STRIP_TAG_CLASS = 'princelists-strip-tag';
 export const NO_TAG_CLASS = 'princelists-strip-no-tag';
-export const MATCH_TOGGLE_CLASS = 'princelists-strip-match';
+export const MATCH_SWITCH_CLASS = 'princelists-strip-match';
+export const MATCH_OPTION_CLASS = 'princelists-strip-match-option';
 export const CLEAR_TAGS_CLASS = 'princelists-clear-tags';
 export const STRIP_TOGGLE_CLASS = 'princelists-strip-toggle';
 export const TAG_HIDDEN_CLASS = 'princelists-tag-hidden';
@@ -74,7 +75,7 @@ export function clampTagStrip(strip: HTMLElement, expanded: boolean): void {
 
 // What closes the strip, so tags and the fold's toggle go before it.
 function firstAfterTags(strip: HTMLElement): HTMLElement | null {
-	return strip.querySelector<HTMLElement>(`.${MATCH_TOGGLE_CLASS}, .${CLEAR_TAGS_CLASS}`);
+	return strip.querySelector<HTMLElement>(`.${MATCH_SWITCH_CLASS}, .${CLEAR_TAGS_CLASS}`);
 }
 
 function restoreOrder(strip: HTMLElement): void {

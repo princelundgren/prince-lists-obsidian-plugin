@@ -18,17 +18,19 @@ every lit tag, so lighting two stores usually shows nothing. This adds a switch 
   tags works as before.
 - **It shows once two or more tags are lit (owner).** No tag doesn't count, since it already adds
   its items to the others **(call)**.
-- **One button at the strip's end, before "Clear tags" (call),** reading "Match all" or "Match any",
-  the current choice. A press changes to the other. Its text is its accessible name. It is drawn as
-  the "Show less" button is, so it doesn't read as a tag.
-- **With "Match any",** an item shows if it carries at least one lit tag, or no tag while No tag is
+- **A two-part switch at the strip's end, before "Clear tags" (owner):** "Any tag" and "All tags",
+  both visible, the current one lit. A press picks that one. A single button naming only the current
+  choice was unclear **(owner)**.
+- **Words, not "AND" and "OR" (owner):** "and" reads as both stores' items, which is the other one.
+- **The halves share one outline (call),** so they don't read as tags, and wrap as one.
+- **With "Any tag",** an item shows if it carries at least one lit tag, or no tag while No tag is
   lit. Inherited and nested tags count as they do today, and typed text and "Show starred only"
   still narrow the result.
 - **It isn't saved (call),** as lit tags aren't: a view opens on "all", and "Clear tags", or
   anything else that puts out every tag, returns to it. Turning a tag off keeps the choice.
 - **Lists and the Schedule (call),** wherever the strip is.
-- **Devices (call):** the same on desktop, tablet and phone. It is a button, so the keyboard and
-  screen readers reach it as they do the strip's others, a press keeps focus where it was, so a
+- **Devices (call):** the same on desktop, tablet and phone. Its halves are buttons in a group named
+  "Items with", so the keyboard and screen readers reach them as they do the strip's others, a press keeps focus where it was, so a
   phone's keyboard stays up, and its touch target is spaced as the tags' are.
 
 ## Not in this design
