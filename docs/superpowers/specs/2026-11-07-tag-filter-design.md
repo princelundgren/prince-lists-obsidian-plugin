@@ -1,6 +1,6 @@
 ---
 status: live
-verified: 2026-12-03
+verified: 2026-12-31
 governs: [src/**, styles.css]
 tracking: ["#325", "#340", "#383"]
 ---
@@ -98,7 +98,9 @@ are used.
   strip, lit, until it's turned off **(call)**, so the filter never changes under you.
 - **A clear button at the strip's end (owner)** turns off every lit tag, and No tag. It shows only
   while one of them is lit, and clears only tags: typed text and "Show starred only" keep their own
-  ways out **(owner)**. It is an icon button with the tooltip "Clear tags" **(call)**.
+  ways out **(owner)**. It is an icon button with the tooltip "Clear tags" **(call)**. It adds no
+  height to its row, so the rows below stay where they are when it fits on the strip's last row
+  **(owner, 2026-12-31)**.
 
 ## Filtering
 
