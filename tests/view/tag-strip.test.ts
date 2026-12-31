@@ -236,6 +236,12 @@ describe('the Match all / Match any button', () => {
 		expect(view.litTags).toEqual(NO_LIT_TAGS);
 	});
 
+	test('returns to all once the last tag is pressed out while No tag stays lit', () => {
+		const { view, press } = drawnView(['a'], { tags: ['a'], untagged: true, any: true });
+		press('#a');
+		expect(view.litTags).toEqual({ tags: [], untagged: true, any: false });
+	});
+
 	test('puts promoted tags back before the button when the strip expands', () => {
 		const strip = makeStrip(eight, { tags: ['g', 'h'], untagged: false, any: false });
 		clampTagStrip(strip, false);

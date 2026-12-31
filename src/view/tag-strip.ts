@@ -155,7 +155,8 @@ export function stripClick(view: FilterHost, target: HTMLElement): boolean {
 		view.tagStripExpanded = !view.tagStripExpanded;
 	} else {
 		const lit = litAfter(view.litTags, pressed.press);
-		view.litTags = isAnyLit(lit) ? lit : NO_LIT_TAGS;
+		// No tag alone leaves nothing to match all or any of.
+		view.litTags = lit.tags.length > 0 ? lit : { ...lit, any: false };
 	}
 	view.render();
 	if (hadFocus) focusStrip(view, pressed.press);

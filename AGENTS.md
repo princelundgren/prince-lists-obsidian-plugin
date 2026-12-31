@@ -60,7 +60,6 @@ this project.
   - The plans in `docs/superpowers/plans/` give the tasks, with exact interfaces and tests. The
     latest ones for the plugin are
     [the card's tag popover](docs/superpowers/plans/2026-11-12-card-tag-popover.md),
-    [match any lit tag](docs/superpowers/plans/2026-12-31-tag-match-any.md),
     [tagging a selection](docs/superpowers/plans/2026-11-12-select-tags.md),
     [repeating items](docs/superpowers/plans/2026-11-13-repeating-items.md),
     [repeating items coming back](docs/superpowers/plans/2026-11-14-repeating-items-come-back.md),
@@ -79,7 +78,8 @@ this project.
     that never merges and whose tasks don't each open a pull request),
     [calendar sync and alerts](docs/superpowers/plans/2026-12-03-calendar-sync.md),
     [Google Calendar sync](docs/superpowers/plans/2026-12-04-google-calendar.md) and
-    [table editor](docs/superpowers/plans/2026-12-10-table-editor.md), and
+    [table editor](docs/superpowers/plans/2026-12-10-table-editor.md) and
+    [match any lit tag](docs/superpowers/plans/2026-12-31-tag-match-any.md), and
     [picture tooling](docs/superpowers/plans/2026-10-30-picture-tooling.md) covers the
     README's and the listing's pictures. Implement a task as written, one task per pull request.
   - [CONTRIBUTING.md](CONTRIBUTING.md) covers the pull request process.
