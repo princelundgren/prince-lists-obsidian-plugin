@@ -28,12 +28,12 @@
 		"esbuild": "^0.28",
 		"eslint": "^10.14.0",
 		"eslint-plugin-obsidianmd": "^0.6.0",
-		"globals": "^17.15.0",
+		"globals": "^17.15.1",
 		"jiti": "^2.6.1",
 		"jsdom": "^31.3.0",
 		"obsidian": "1.14.4",
 		"typescript": "~6.0.3",
-		"typescript-eslint": "^8.76.0",
+		"typescript-eslint": "^8.77.0",
 		"vitest": "^5.1.2"
 	},
 	"dependencies": {
