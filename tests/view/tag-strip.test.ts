@@ -70,7 +70,7 @@ describe('collapsible tag strip', () => {
 	});
 
 	test('shows all tags and Show less before Clear tags when expanded', () => {
-		const strip = makeStrip(['a', 'b', 'c', 'd', 'e', 'f', 'g'], { tags: ['a'], untagged: false }, 3);
+		const strip = makeStrip(['a', 'b', 'c', 'd', 'e', 'f', 'g'], { tags: ['a'], untagged: false, any: false }, 3);
 		clampTagStrip(strip, true);
 		expect(visibleTagLabels(strip)).toEqual(['#a', '#b', '#c', '#d', '#e', '#f', '#g']);
 		const toggle = strip.querySelector<HTMLElement>(`.${STRIP_TOGGLE_CLASS}`);
@@ -82,7 +82,7 @@ describe('collapsible tag strip', () => {
 
 	test('keeps an overflowing lit tag visible while collapsed and restores order on expand', () => {
 		// #h would fall on row 3; collapsing promotes it after No tag so the active filter stays visible.
-		const strip = makeStrip(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], { tags: ['h'], untagged: false }, 3);
+		const strip = makeStrip(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], { tags: ['h'], untagged: false, any: false }, 3);
 		clampTagStrip(strip, false);
 		const visible = visibleTagLabels(strip);
 		expect(visible[0]).toBe('#h');
@@ -127,7 +127,7 @@ describe('collapsible tag strip', () => {
 
 	test('keeps alphabetical order when every tag is lit across three rows', () => {
 		const tags = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
-		const strip = makeStrip(tags, { tags, untagged: false }, 3);
+		const strip = makeStrip(tags, { tags, untagged: false, any: false }, 3);
 		clampTagStrip(strip, false);
 		expect(visibleTagLabels(strip)).toEqual(['#a', '#b', '#c', '#d', '#e', '#f', '#g']);
 		expect(strip.querySelector(`.${STRIP_TOGGLE_CLASS}`)).toBeNull();

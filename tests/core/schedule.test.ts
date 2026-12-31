@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { byList, datedItems, groupByListOf, groupSchedule, listFolder, matchesSchedule, scheduleFindsNothing, scheduleGroup, scheduleStripTags, shownSchedule, unarchived, type ScheduledItem, type ScheduleGroup } from '../../src/core/schedule';
 import type { Find } from '../../src/core/display';
 import { DEFAULT_REMINDER_TIME } from '../../src/core/reminder';
-import { NO_LIT_TAGS } from '../../src/core/tags';
+import { NO_LIT_TAGS, type LitTags } from '../../src/core/tags';
 import { containing } from './edit-helpers';
 
 const now = new Date(2026, 9, 27, 12, 0);
@@ -343,7 +343,7 @@ describe('shownSchedule', () => {
 describe("a list's and a heading's tags in the Schedule", () => {
 	const text = ['---', 'princelists: true', '---', '- [ ] before ⏳ 2026-10-28', '## Office #work', '- [ ] under ⏳ 2026-10-28 #own', ''].join('\n');
 	const items = datedItems(text, 3, { ...list, tags: ['home'] });
-	const titles = (lit: { tags: string[]; untagged: boolean }) =>
+	const titles = (lit: LitTags) =>
 		shownSchedule(items, '2026-10-27', { find: null, starredOnly: false, lit }, new Set(), DEFAULT_REMINDER_TIME).flatMap((g) => g.items.map((i) => i.title));
 
 	test("carried is the own tags then the section's inherited ones, and tags and tailTags stay the own", () => {
@@ -353,9 +353,9 @@ describe("a list's and a heading's tags in the Schedule", () => {
 	});
 
 	test('shownSchedule counts them: a list tag lights both, a heading tag its section, No tag neither', () => {
-		expect(titles({ tags: ['home'], untagged: false })).toEqual(['before', 'under']);
-		expect(titles({ tags: ['work'], untagged: false })).toEqual(['under']);
-		expect(titles({ tags: [], untagged: true })).toEqual([]);
+		expect(titles({ tags: ['home'], untagged: false, any: false })).toEqual(['before', 'under']);
+		expect(titles({ tags: ['work'], untagged: false, any: false })).toEqual(['under']);
+		expect(titles({ tags: [], untagged: true, any: false })).toEqual([]);
 	});
 
 	test("scheduleStripTags keeps the list's own tags", () => {
@@ -364,7 +364,7 @@ describe("a list's and a heading's tags in the Schedule", () => {
 
 	test('a nested list tag lights under its parent', () => {
 		const nested = datedItems(text, 3, { ...list, tags: ['work/acme'] });
-		const filter = { find: null, starredOnly: false, lit: { tags: ['work'], untagged: false } };
+		const filter = { find: null, starredOnly: false, lit: { tags: ['work'], untagged: false, any: false } };
 		expect(shownSchedule(nested, '2026-10-27', filter, new Set(), DEFAULT_REMINDER_TIME).flatMap((g) => g.items)).toHaveLength(2);
 	});
 });
@@ -390,16 +390,16 @@ describe('tags in the Schedule', () => {
 	const items = [item('Later', '2026-10-30', ['Frozen']), item('Soon', '2026-10-27', ['frozen', 'shop/a']), item('Plain', '2026-10-28', [])];
 
 	test('shownSchedule shows only items carrying every lit tag, parents included', () => {
-		const titles = (tags: string[]) => shownSchedule(items, '2026-10-27', { find: null, starredOnly: false, lit: { tags, untagged: false } }, new Set(), DEFAULT_REMINDER_TIME).flatMap((g) => g.items.map((i) => i.title));
+		const titles = (tags: string[]) => shownSchedule(items, '2026-10-27', { find: null, starredOnly: false, lit: { tags, untagged: false, any: false } }, new Set(), DEFAULT_REMINDER_TIME).flatMap((g) => g.items.map((i) => i.title));
 		expect(titles(['frozen'])).toEqual(['Soon', 'Later']);
 		expect(titles(['shop'])).toEqual(['Soon']);
 		expect(titles(['frozen', 'shop'])).toEqual(['Soon']);
-		const filter = { find: null, starredOnly: false, lit: { tags: ['nope'], untagged: false } };
+		const filter = { find: null, starredOnly: false, lit: { tags: ['nope'], untagged: false, any: false } };
 		expect(scheduleFindsNothing(items, shownSchedule(items, '2026-10-27', filter, new Set(), DEFAULT_REMINDER_TIME), filter)).toBe(true);
 	});
 
 	test('shownSchedule with No tag lit adds the items with no tag', () => {
-		const titles = (tags: string[]) => shownSchedule(items, '2026-10-27', { find: null, starredOnly: false, lit: { tags, untagged: true } }, new Set(), DEFAULT_REMINDER_TIME).flatMap((g) => g.items.map((i) => i.title));
+		const titles = (tags: string[]) => shownSchedule(items, '2026-10-27', { find: null, starredOnly: false, lit: { tags, untagged: true, any: false } }, new Set(), DEFAULT_REMINDER_TIME).flatMap((g) => g.items.map((i) => i.title));
 		expect(titles([])).toEqual(['Plain']);
 		expect(titles(['shop'])).toEqual(['Soon', 'Plain']);
 	});

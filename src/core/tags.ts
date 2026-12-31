@@ -34,14 +34,16 @@ export function tagOfTyped(typed: string): string | null {
 
 /** What the tag strip has lit. */
 export interface LitTags {
-	/** The lit tags: an item shows if it carries every one, or, with No tag lit, if it carries none. */
+	/** The lit tags: an item shows if it carries every one, or with `any` one of them; with No tag lit, also if it carries none. */
 	readonly tags: readonly string[];
 	/** No tag: the items with no tag show as well. */
 	readonly untagged: boolean;
+	/** "Match any": one lit tag is enough. */
+	readonly any: boolean;
 }
 
 /** A strip with nothing lit. */
-export const NO_LIT_TAGS: LitTags = { tags: [], untagged: false };
+export const NO_LIT_TAGS: LitTags = { tags: [], untagged: false, any: false };
 
 /** Whether a tag or No tag is lit. */
 export function isAnyLit(lit: LitTags): boolean {
@@ -49,12 +51,16 @@ export function isAnyLit(lit: LitTags): boolean {
 }
 
 /**
- * Whether an item carrying `tags` shows for `lit`: with No tag lit, an item with no tag shows, and
- * so does one carrying every lit tag, once a tag is lit too.
+ * Whether an item carrying `tags` shows for `lit`: it carries every lit tag, or with `any` at least
+ * one. With No tag lit, an item with no tag shows too, and a tagged one only once a tag is lit.
  */
 export function meetsLitTags(tags: readonly string[], lit: LitTags): boolean {
-	if (!lit.untagged) return carriesTags(tags, lit.tags);
-	return tags.length === 0 || (lit.tags.length > 0 && carriesTags(tags, lit.tags));
+	if (lit.untagged) return tags.length === 0 || (lit.tags.length > 0 && meetsTags(tags, lit));
+	return lit.tags.length === 0 || meetsTags(tags, lit);
+}
+
+function meetsTags(tags: readonly string[], lit: LitTags): boolean {
+	return lit.any ? lit.tags.some((litTag) => carriesTags(tags, [litTag])) : carriesTags(tags, lit.tags);
 }
 
 /**

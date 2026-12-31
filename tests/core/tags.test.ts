@@ -101,33 +101,57 @@ describe('meetsLitTags', () => {
 	});
 
 	test('with only No tag lit, meets only an item with no tag', () => {
-		const noTag = { tags: [], untagged: true };
+		const noTag = { tags: [], untagged: true, any: false };
 		expect(meetsLitTags([], noTag)).toBe(true);
 		expect(meetsLitTags(['frozen'], noTag)).toBe(false);
 	});
 
 	test('with tags and No tag lit, meets the items carrying every lit tag and the items with no tag', () => {
-		const frozenAndNoTag = { tags: ['frozen'], untagged: true };
+		const frozenAndNoTag = { tags: ['frozen'], untagged: true, any: false };
 		expect(meetsLitTags(['Frozen'], frozenAndNoTag)).toBe(true);
 		expect(meetsLitTags([], frozenAndNoTag)).toBe(true);
 		expect(meetsLitTags(['pantry'], frozenAndNoTag)).toBe(false);
-		const twoAndNoTag = { tags: ['frozen', 'bulk'], untagged: true };
+		const twoAndNoTag = { tags: ['frozen', 'bulk'], untagged: true, any: false };
 		expect(meetsLitTags(['frozen', 'bulk'], twoAndNoTag)).toBe(true);
 		expect(meetsLitTags(['frozen'], twoAndNoTag)).toBe(false);
+	});
+});
+
+describe('meetsLitTags with any', () => {
+	test('meets an item carrying at least one lit tag', () => {
+		const either = { tags: ['frozen', 'bulk'], untagged: false, any: true };
+		expect(meetsLitTags(['bulk'], either)).toBe(true);
+		expect(meetsLitTags(['pantry'], either)).toBe(false);
+		expect(meetsLitTags([], either)).toBe(false);
+	});
+
+	test('with No tag lit, also meets an item with no tag', () => {
+		const lit = { tags: ['frozen', 'bulk'], untagged: true, any: true };
+		expect(meetsLitTags([], lit)).toBe(true);
+		expect(meetsLitTags(['frozen'], lit)).toBe(true);
+		expect(meetsLitTags(['pantry'], lit)).toBe(false);
+	});
+
+	test('finds a nested tag under a lit parent', () => {
+		expect(meetsLitTags(['shop/frozen'], { tags: ['shop', 'bulk'], untagged: false, any: true })).toBe(true);
+	});
+
+	test('meets every item once no tag is lit', () => {
+		expect(meetsLitTags(['pantry'], { tags: [], untagged: false, any: true })).toBe(true);
 	});
 });
 
 describe('isAnyLit', () => {
 	test('is true while a tag or No tag is lit', () => {
 		expect(isAnyLit(NO_LIT_TAGS)).toBe(false);
-		expect(isAnyLit({ tags: ['frozen'], untagged: false })).toBe(true);
-		expect(isAnyLit({ tags: [], untagged: true })).toBe(true);
+		expect(isAnyLit({ tags: ['frozen'], untagged: false, any: false })).toBe(true);
+		expect(isAnyLit({ tags: [], untagged: true, any: false })).toBe(true);
 	});
 });
 
 describe('litForStrip', () => {
 	test('keeps what is lit while the strip has a tag, and puts No tag out once it has none', () => {
-		const noTag = { tags: [], untagged: true };
+		const noTag = { tags: [], untagged: true, any: false };
 		expect(litForStrip(noTag, ['frozen'])).toBe(noTag);
 		expect(litForStrip(noTag, [])).toEqual(NO_LIT_TAGS);
 	});
