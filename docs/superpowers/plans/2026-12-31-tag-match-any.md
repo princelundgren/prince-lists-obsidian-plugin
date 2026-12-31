@@ -77,14 +77,16 @@ Expected: FAIL, "meets an item carrying at least one lit tag" gets `false`.
 
 "Any" is `carriesTags(tags, [litTag])` for some lit tag. Keep the case of no lit tag meeting every item. Update the doc comments of `LitTags.tags` and `meetsLitTags`.
 
-- [ ] **Step 4: Run them and see them pass**
+- [ ] **Step 4: Run all tests and the build**
 
-Run: `npx vitest run tests/core/tags.test.ts`
+Add `any: false` to every other `LitTags` literal or type the build names, in tests too.
+
+Run: `npm test && npm run build`
 Expected: PASS
 
 - [ ] **Step 5: Set the design to building, and commit**
 
-In the new design's header set `status: building` and add `governs: [src/core/tags.ts, src/view/tag-strip.ts, styles.css]`.
+In the new design's header set `status: building` and add `governs: [src/core/tags.ts, src/view/tag-strip.ts, src/view/filter.ts, styles.css]`.
 
 ```bash
 git add src/core/tags.ts tests docs/superpowers/specs/2026-12-31-tag-match-any-design.md
@@ -108,7 +110,7 @@ test('offers the match button only with two lit tags', () => {
 
 And, by name:
 
-- `a press on the match button switches between all and any`: from `two`, a press gives `view.litTags.any === true` and the text "Match any"; a second gives `false` and "Match all".
+- `a press on the match button switches between all and any`: from `two`, focus the button and press it: `view.litTags.any === true`, the text is "Match any" and the new button has focus; a second press gives `false` and "Match all", focus kept.
 - `keeps any while one tag is turned off and another lit`: from `{ ...two, any: true }` with tags `a`, `b`, `c`, press `#b` then `#c`; `any` is `true`.
 - `returns to all once the last tag is pressed out`: from `{ tags: ['a'], untagged: false, any: true }`, press `#a`; `view.litTags` equals `NO_LIT_TAGS`.
 - `puts promoted tags back before the match button`: tags `a` to `h`, `g` and `h` lit, 3 per row; `clampTagStrip(strip, false)` then `clampTagStrip(strip, true)`; the tag labels read `#a` to `#h` and the last three buttons are "Show less", "Match all" and Clear tags.
@@ -132,18 +134,18 @@ Expected: FAIL, no export `MATCH_TOGGLE_CLASS`.
 
 Add `button.princelists-strip-match` beside `button.princelists-strip-toggle` in all three of its selectors: no shadow, the pill rule and the hover rule.
 
-- [ ] **Step 10: Run everything**
-
-Run: `npm test && npm run lint && npm run build && node scripts/check-docs.mjs`
-Expected: all pass, with no lint warning.
-
-- [ ] **Step 11: Update the docs**
+- [ ] **Step 10: Update the docs**
 
 - New design: `status: live`, `verified:` the day's date.
 - Tag filter design, "Tags combine" and "Tapping a second tag": all is the default; link the new design for "any". Bump its `verified`.
 - README, the "Filter by tag" feature bullet, on its one line: two or more tags can match all or any of them.
 - `AGENTS.md`, "Read before working": link the new design and this plan.
 - Test list: an item to light `#alpha` and `#beta`, then press "Match all" and see items with either.
+
+- [ ] **Step 11: Run everything**
+
+Run: `npm test && npm run lint && npm run build && node scripts/check-docs.mjs`
+Expected: all pass, with no lint warning.
 
 - [ ] **Step 12: Commit**
 
