@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { FilterHost } from '../../src/view/filter';
+import { FILTER_TOGGLE_SELECTOR, type FilterHost } from '../../src/view/filter';
 import { NO_LIT_TAGS, type LitTags } from '../../src/core/tags';
-import { buildTagStrip, clampTagStrip, clampTagStripInView, CLEAR_TAGS_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS, stripClick, TAG_STRIP_CLASS } from '../../src/view/tag-strip';
+import { buildTagStrip, clampTagStrip, clampTagStripInView, CLEAR_TAGS_CLASS, MATCH_OPTION_CLASS, MATCH_SWITCH_CLASS, STRIP_CONTROLS_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS, stripClick, TAG_STRIP_CLASS } from '../../src/view/tag-strip';
 import './obsidian-dom';
 
 vi.mock('obsidian', () => ({
@@ -70,19 +70,19 @@ describe('collapsible tag strip', () => {
 	});
 
 	test('shows all tags and Show less before Clear tags when expanded', () => {
-		const strip = makeStrip(['a', 'b', 'c', 'd', 'e', 'f', 'g'], { tags: ['a'], untagged: false }, 3);
+		const strip = makeStrip(['a', 'b', 'c', 'd', 'e', 'f', 'g'], { tags: ['a'], untagged: false, any: false }, 3);
 		clampTagStrip(strip, true);
 		expect(visibleTagLabels(strip)).toEqual(['#a', '#b', '#c', '#d', '#e', '#f', '#g']);
 		const toggle = strip.querySelector<HTMLElement>(`.${STRIP_TOGGLE_CLASS}`);
 		const clear = strip.querySelector<HTMLElement>(`.${CLEAR_TAGS_CLASS}`);
 		expect(toggle?.textContent).toBe('Show less');
 		expect(toggle?.getAttribute('aria-expanded')).toBe('true');
-		expect(toggle?.nextElementSibling).toBe(clear);
+		expect(toggle?.nextElementSibling).toBe(clear?.parentElement);
 	});
 
 	test('keeps an overflowing lit tag visible while collapsed and restores order on expand', () => {
 		// #h would fall on row 3; collapsing promotes it after No tag so the active filter stays visible.
-		const strip = makeStrip(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], { tags: ['h'], untagged: false }, 3);
+		const strip = makeStrip(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], { tags: ['h'], untagged: false, any: false }, 3);
 		clampTagStrip(strip, false);
 		const visible = visibleTagLabels(strip);
 		expect(visible[0]).toBe('#h');
@@ -127,7 +127,7 @@ describe('collapsible tag strip', () => {
 
 	test('keeps alphabetical order when every tag is lit across three rows', () => {
 		const tags = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
-		const strip = makeStrip(tags, { tags, untagged: false }, 3);
+		const strip = makeStrip(tags, { tags, untagged: false, any: false }, 3);
 		clampTagStrip(strip, false);
 		expect(visibleTagLabels(strip)).toEqual(['#a', '#b', '#c', '#d', '#e', '#f', '#g']);
 		expect(strip.querySelector(`.${STRIP_TOGGLE_CLASS}`)).toBeNull();
@@ -170,5 +170,129 @@ describe('collapsible tag strip', () => {
 
 		for (const fn of cleanups) fn();
 		expect(disconnect).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('the Any tag / All tags switch', () => {
+	const two: LitTags = { tags: ['a', 'b'], untagged: false, any: false };
+	const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+	function drawnView(tags: readonly string[], lit: LitTags) {
+		const host = document.body.appendChild(document.createElement('div'));
+		const view = {
+			filter: null,
+			litTags: lit,
+			tagStripExpanded: false,
+			contentEl: host,
+			tagStripMode: () => 'always',
+			render() {
+				host.replaceChildren();
+				buildTagStrip(host, tags, view.litTags);
+			},
+		};
+		view.render();
+		const press = (label: string) => {
+			const button = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === label)!;
+			stripClick(view as unknown as FilterHost, button);
+		};
+		const match = () => host.querySelector(`.${MATCH_OPTION_CLASS}[aria-pressed="true"]`)?.textContent;
+		return { view, press, match };
+	}
+
+	const labels = (strip: HTMLElement): string[] =>
+		Array.from(strip.querySelectorAll<HTMLElement>('button'))
+			.filter((b) => !b.classList.contains('princelists-tag-hidden'))
+			.map((b) => b.textContent || (b.classList.contains(CLEAR_TAGS_CLASS) ? 'clear' : ''));
+
+	test('shows only with two lit tags, both choices before "Clear tags"', () => {
+		expect(makeStrip(['a', 'b'], { tags: ['a'], untagged: true, any: false }).querySelector(`.${MATCH_SWITCH_CLASS}`)).toBeNull();
+		expect(labels(makeStrip(['a', 'b'], two)).slice(-3)).toEqual(['Any tag', 'All tags', 'clear']);
+	});
+
+	test('groups the switch with "Clear tags" at the end of the strip', () => {
+		const strip = makeStrip(['a', 'b'], two);
+		const controls = strip.querySelector<HTMLElement>(`:scope > .${STRIP_CONTROLS_CLASS}`)!;
+		expect(labels(controls)).toEqual(['Any tag', 'All tags', 'clear']);
+	});
+
+	test('keeps "Clear tags" at that end while there is no switch, and draws no group while nothing is lit', () => {
+		expect(labels(makeStrip(['a', 'b'], { tags: ['a'], untagged: false, any: false }).querySelector<HTMLElement>(`.${STRIP_CONTROLS_CLASS}`)!)).toEqual(['clear']);
+		expect(makeStrip(['a', 'b']).querySelector(`.${STRIP_CONTROLS_CLASS}`)).toBeNull();
+	});
+
+	test('lights the current choice', () => {
+		const options = Array.from(makeStrip(['a', 'b'], two).querySelectorAll(`.${MATCH_OPTION_CLASS}`));
+		expect(options.map((b) => [b.getAttribute('aria-pressed'), b.classList.contains('is-lit')])).toEqual([['false', false], ['true', true]]);
+	});
+
+	test('keeps focus where it was on a press, as the other strip buttons do', () => {
+		expect(makeStrip(['a', 'b'], two).querySelector(`.${MATCH_OPTION_CLASS}`)?.matches(FILTER_TOGGLE_SELECTOR)).toBe(true);
+	});
+
+	test('a press picks that choice and keeps focus on it', () => {
+		const { view, press, match } = drawnView(['a', 'b'], two);
+		const lit = () => document.querySelector<HTMLElement>(`.${MATCH_OPTION_CLASS}.is-lit`)!;
+		lit().focus();
+		press('Any tag');
+		expect(view.litTags.any).toBe(true);
+		expect(match()).toBe('Any tag');
+		expect(document.activeElement).toBe(lit());
+		press('Any tag');
+		expect(view.litTags.any).toBe(true);
+		press('All tags');
+		expect(view.litTags.any).toBe(false);
+		expect(document.activeElement).toBe(lit());
+	});
+
+	test('keeps all while one tag is turned off and another lit', () => {
+		const { press, match } = drawnView(['a', 'b', 'c'], two);
+		press('#b');
+		press('#c');
+		expect(match()).toBe('All tags');
+	});
+
+	test('opens on Any tag once a second tag is lit', () => {
+		const { press, match } = drawnView(['a', 'b'], NO_LIT_TAGS);
+		press('#a');
+		press('#b');
+		expect(match()).toBe('Any tag');
+	});
+
+	test('returns to any once the last tag is pressed out', () => {
+		const { view, press } = drawnView(['a'], { tags: ['a'], untagged: false, any: false });
+		press('#a');
+		expect(view.litTags).toEqual({ tags: [], untagged: false, any: true });
+	});
+
+	test('returns to any once the last tag is pressed out while No tag stays lit', () => {
+		const { view, press } = drawnView(['a'], { tags: ['a'], untagged: true, any: false });
+		press('#a');
+		expect(view.litTags).toEqual({ tags: [], untagged: true, any: true });
+	});
+
+	test('"All tags" puts No tag out, so only items with all the tags show', () => {
+		const { view, press } = drawnView(['a', 'b'], { tags: ['a', 'b'], untagged: true, any: true });
+		press('All tags');
+		expect(view.litTags).toEqual({ tags: ['a', 'b'], untagged: false, any: false });
+	});
+
+	test('lighting No tag picks "Any tag"', () => {
+		const { view, press, match } = drawnView(['a', 'b'], two);
+		press('No tag');
+		expect(view.litTags).toEqual({ tags: ['a', 'b'], untagged: true, any: true });
+		expect(match()).toBe('Any tag');
+	});
+
+	test('puts promoted tags back before the switch when the strip expands', () => {
+		const strip = makeStrip(eight, { tags: ['g', 'h'], untagged: false, any: false });
+		clampTagStrip(strip, false);
+		clampTagStrip(strip, true);
+		expect(labels(strip)).toEqual(['No tag', ...eight.map((t) => `#${t}`), 'Show less', 'Any tag', 'All tags', 'clear']);
+	});
+
+	test('counts toward the two rows of a collapsed strip', () => {
+		const strip = makeStrip(eight, two);
+		clampTagStrip(strip, false);
+		expect(labels(strip)).toEqual(['No tag', '#a', '#b', '+6 more', 'Any tag', 'All tags', 'clear']);
 	});
 });

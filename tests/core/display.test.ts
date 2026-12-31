@@ -383,7 +383,7 @@ describe('isItemVisible', () => {
 describe('lit tags', () => {
 	const now = new Date(2026, 9, 21, 12, 0);
 	const text = 'Intro\n- [ ] Fries #frozen\n- [ ] Peas #Frozen/green ⭐\n- [ ] Bread\n## Garden\n- [ ] Rake #tools\n\tnotes #x\n- [x] Old #gone ✔ 2026-10-01 10:00\n';
-	const filter = (tags: string[], extra: Partial<RowFilter> = {}): RowFilter => ({ showArchived: false, starredOnly: false, lit: { tags, untagged: false }, archiveDelayMs: DAY, find: null, keepLine: null, collapsed: new Set(), ...extra });
+	const filter = (tags: string[], extra: Partial<RowFilter> = {}): RowFilter => ({ showArchived: false, starredOnly: false, lit: { tags, untagged: false, any: false }, archiveDelayMs: DAY, find: null, keepLine: null, collapsed: new Set(), ...extra });
 	const titles = (rowFilter: RowFilter) => {
 		const { lines, model } = list(text);
 		return visibleSections(lines, model, now, rowFilter, NO_INHERITED_TAGS).flatMap(({ rows }) => rows.map((r) => (r.kind === 'item' ? r.title : r.text)));
@@ -430,7 +430,7 @@ describe('lit tags', () => {
 describe('No tag', () => {
 	const now = new Date(2026, 9, 21, 12, 0);
 	const text = '- [ ] Fries #frozen\n- [ ] #fridge Milk\n- [ ] Bread\n\tnotes #frozen\n## Dry #pantry\n- [ ] Rice\n- [ ] Salt #pantry\n- [ ] Year #1984\n';
-	const filter = (tags: string[], extra: Partial<RowFilter> = {}): RowFilter => ({ showArchived: false, starredOnly: false, lit: { tags, untagged: true }, archiveDelayMs: DAY, find: null, keepLine: null, collapsed: new Set(), ...extra });
+	const filter = (tags: string[], extra: Partial<RowFilter> = {}): RowFilter => ({ showArchived: false, starredOnly: false, lit: { tags, untagged: true, any: false }, archiveDelayMs: DAY, find: null, keepLine: null, collapsed: new Set(), ...extra });
 	const titles = (rowFilter: RowFilter) => {
 		const { lines, model } = list(text);
 		return visibleSections(lines, model, now, rowFilter, listInheritedTags(lines, model, [])).flatMap(({ rows }) => rows.map((r) => (r.kind === 'item' ? r.title : r.text)));
@@ -459,7 +459,7 @@ describe('No tag', () => {
 describe('inherited tags', () => {
 	const now = new Date(2026, 9, 21, 12, 0);
 	const text = '---\nprincelists: true\n---\n- [ ] top\n## Office #work\n- [ ] call\n### Calls\n- [ ] ring\n\nUse `#code`\n---\n- [ ] x\n';
-	const filter = (tags: string[], untagged = false): RowFilter => ({ showArchived: false, starredOnly: false, lit: { tags, untagged }, archiveDelayMs: DAY, find: null, keepLine: null, collapsed: new Set() });
+	const filter = (tags: string[], untagged = false): RowFilter => ({ showArchived: false, starredOnly: false, lit: { tags, untagged, any: false }, archiveDelayMs: DAY, find: null, keepLine: null, collapsed: new Set() });
 	const shown = (source: string, listTags: string[], rowFilter: RowFilter) => {
 		const { lines, model } = list(source);
 		const inherited = listInheritedTags(lines, model, listTags);
@@ -577,13 +577,13 @@ describe('texts', () => {
 	});
 
 	test("a lit tag shows a text that carries it, its own or its heading's", () => {
-		expect(rowsOf(source, filter({ lit: { tags: ['frozen'], untagged: false } }))).toEqual(['text(5)']);
-		expect(rowsOf(source, filter({ lit: { tags: ['shop'], untagged: false } }))).toEqual(['text(1)', 'item(3)', 'text(5)', 'item(7)']);
+		expect(rowsOf(source, filter({ lit: { tags: ['frozen'], untagged: false, any: false } }))).toEqual(['text(5)']);
+		expect(rowsOf(source, filter({ lit: { tags: ['shop'], untagged: false, any: false } }))).toEqual(['text(1)', 'item(3)', 'text(5)', 'item(7)']);
 	});
 
 	test('No tag shows a text only when it carries no tag from anywhere', () => {
-		expect(rowsOf(source, filter({ lit: { tags: [], untagged: true } }))).toEqual([]);
-		expect(rowsOf('## K\nPlain\n\n- [ ] c #x\n', filter({ lit: { tags: [], untagged: true } }))).toEqual(['text(1)']);
+		expect(rowsOf(source, filter({ lit: { tags: [], untagged: true, any: false } }))).toEqual([]);
+		expect(rowsOf('## K\nPlain\n\n- [ ] c #x\n', filter({ lit: { tags: [], untagged: true, any: false } }))).toEqual(['text(1)']);
 	});
 
 	test('a collapsed heading hides its texts', () => {

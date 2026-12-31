@@ -66,7 +66,7 @@ test('calendarDayMarkers over filterScheduleItems respects starredOnly, tag, and
 	const starred = calendarDayMarkers(filterScheduleItems(items, { ...NO_FILTER, starredOnly: true }), '2026-12-06', COLORS);
 	expect([...starred.keys()]).toEqual(['2026-12-06']);
 
-	const byTag = calendarDayMarkers(filterScheduleItems(items, { ...NO_FILTER, lit: { tags: ['work'], untagged: false } }), '2026-12-06', COLORS);
+	const byTag = calendarDayMarkers(filterScheduleItems(items, { ...NO_FILTER, lit: { tags: ['work'], untagged: false, any: false } }), '2026-12-06', COLORS);
 	expect([...byTag.keys()]).toEqual(['2026-12-07']);
 
 	const byFind = calendarDayMarkers(filterScheduleItems(items, { ...NO_FILTER, find: { text: 'milk', words: [], matches: (text) => text.toLowerCase().includes('milk') } }), '2026-12-06', COLORS);

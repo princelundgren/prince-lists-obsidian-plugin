@@ -3,7 +3,7 @@ import type { Find } from '../core/display';
 import { queryWords } from '../core/find-spans';
 import type { TagStripMode } from '../core/tag-strip-mode';
 import { NO_LIT_TAGS, type LitTags } from '../core/tags';
-import { CLEAR_TAGS_CLASS, NO_TAG_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS } from './tag-strip';
+import { CLEAR_TAGS_CLASS, MATCH_OPTION_CLASS, NO_TAG_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS } from './tag-strip';
 
 export const FILTER_CLASS = 'princelists-filter';
 
@@ -24,7 +24,7 @@ export const SORT_TOGGLE_CLASS = 'princelists-sort-toggle';
  * the field, which would put a phone's keyboard away, so a view prevents the default of a mousedown
  * on them.
  */
-export const FILTER_TOGGLE_SELECTOR = `.${STARRED_TOGGLE_CLASS}, .${ARCHIVED_TOGGLE_CLASS}, .${SORT_TOGGLE_CLASS}, .${NO_TAG_CLASS}, .${STRIP_TAG_CLASS}, .${CLEAR_TAGS_CLASS}, .${STRIP_TOGGLE_CLASS}`;
+export const FILTER_TOGGLE_SELECTOR = `.${STARRED_TOGGLE_CLASS}, .${ARCHIVED_TOGGLE_CLASS}, .${SORT_TOGGLE_CLASS}, .${NO_TAG_CLASS}, .${STRIP_TAG_CLASS}, .${MATCH_OPTION_CLASS}, .${CLEAR_TAGS_CLASS}, .${STRIP_TOGGLE_CLASS}`;
 
 /** Cmd+F's field, in a row with its starred toggle, and in a list its archived toggle. */
 export interface FilterField {

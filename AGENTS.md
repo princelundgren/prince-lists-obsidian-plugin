@@ -17,7 +17,9 @@ this project.
     and why, and [step two's design](docs/superpowers/specs/2026-10-27-prince-lists-step-2-design.md)
     adds what step two builds. [Notes in one editor](docs/superpowers/specs/2026-10-29-notes-in-one-editor-design.md)
     replaced step two's block-at-a-time notes. [Filtering by tag](docs/superpowers/specs/2026-11-07-tag-filter-design.md)
-    shows items' tags on rows and cards, and filters a list and the Schedule by them, and
+    shows items' tags on rows and cards, and filters a list and the Schedule by them,
+    [match any](docs/superpowers/specs/2026-12-31-tag-match-any-design.md) shows the items with any
+    of the lit tags, and
     [inherited tags](docs/superpowers/specs/2026-11-15-inherited-tags-design.md) makes a list's and a
     heading's tags count for their items, and [tag from menus](docs/superpowers/specs/2026-11-16-tag-from-menus-design.md)
     sets them from the heading's and the list's menus and beside the list's title. [Selecting several rows](docs/superpowers/specs/2026-11-07-select-several-design.md)
@@ -75,8 +77,9 @@ this project.
     [calendar risk checks](docs/superpowers/plans/2026-12-01-calendar-risk-checks.md) (a spike
     that never merges and whose tasks don't each open a pull request),
     [calendar sync and alerts](docs/superpowers/plans/2026-12-03-calendar-sync.md),
-    [Google Calendar sync](docs/superpowers/plans/2026-12-04-google-calendar.md) and
-    [table editor](docs/superpowers/plans/2026-12-10-table-editor.md), and
+    [Google Calendar sync](docs/superpowers/plans/2026-12-04-google-calendar.md),
+    [table editor](docs/superpowers/plans/2026-12-10-table-editor.md) and
+    [match any lit tag](docs/superpowers/plans/2026-12-31-tag-match-any.md), and
     [picture tooling](docs/superpowers/plans/2026-10-30-picture-tooling.md) covers the
     README's and the listing's pictures. Implement a task as written, one task per pull request.
   - [CONTRIBUTING.md](CONTRIBUTING.md) covers the pull request process.

@@ -136,7 +136,7 @@ Pick colors for overdue, today's and upcoming dates, for the star and for tags, 
 - **Select several** by holding an item, or with Cmd+click and Shift+click, to move, date, tick, tag, star, duplicate or delete them at once.
 - **Tick and forget:** ticked items hide after a day, or the time you choose.
 - **Find and sort:** filter items by title, notes or date with matches colored, show only starred or archived items, or use **Sort** to view a list by date, starred first, A–Z or unticked first without rewriting the file.
-- **Filter by tag** from the strip above the list, or show the items with **No tag**. Long strips fold to two rows with **+N more**.
+- **Filter by tag** from the strip above the list, or show the items with **No tag**. With two or more tags lit, **Any tag** or **All tags** chooses whether an item needs one of them or all. Long strips fold to two rows with **+N more**.
 - **Duplicate** an item with its notes.
 - **Undo** on deletes, moves and bulk actions.
 
