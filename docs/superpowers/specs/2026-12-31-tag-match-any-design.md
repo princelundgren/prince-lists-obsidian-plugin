@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 verified: 2026-12-31
 ---
 
