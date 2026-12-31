@@ -2184,6 +2184,11 @@ button.princelists-list-tag-button {
 	min-height: 24px;
 }
 
+/* "Clear tags" is taller than a tag, so it overhangs the gaps between rows and the list doesn't move. */
+button.princelists-clear-tags {
+	margin-block: calc(-1 * var(--size-2-2));
+}
+
 @media (hover: hover) {
 	button.princelists-strip-tag:hover {
 		color: var(--text-normal);
