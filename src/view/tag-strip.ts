@@ -9,6 +9,7 @@ import {
 	MATCH_OPTION_CLASS,
 	MATCH_SWITCH_CLASS,
 	NO_TAG_CLASS,
+	STRIP_CONTROLS_CLASS,
 	STRIP_TAG_CLASS,
 	STRIP_TOGGLE_CLASS,
 	TAG_HIDDEN_CLASS,
@@ -16,7 +17,7 @@ import {
 
 export const TAG_STRIP_CLASS = 'princelists-tag-strip';
 
-export { clampTagStrip, CLEAR_TAGS_CLASS, MATCH_OPTION_CLASS, MATCH_SWITCH_CLASS, NO_TAG_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS };
+export { clampTagStrip, CLEAR_TAGS_CLASS, MATCH_OPTION_CLASS, MATCH_SWITCH_CLASS, NO_TAG_CLASS, STRIP_CONTROLS_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS };
 
 const tagOfButton = new WeakMap<HTMLElement, string>();
 const anyOfButton = new WeakMap<HTMLElement, boolean>();
@@ -42,8 +43,8 @@ export function followTagStripMode(view: FilterHost): void {
 
 /**
  * Adds the strip of `tags` to `parent`, or nothing for no tags: No tag, then a toggle button per tag,
- * each pressed while `lit` holds it, then "Any tag" beside "All tags" while two tags are lit, and
- * "Clear tags" while anything is lit. The view's delegated
+ * each pressed while `lit` holds it, then, while anything is lit, the controls: "Any tag" beside
+ * "All tags" while two tags are lit, and "Clear tags". The view's delegated
  * click listener hands a press on one to `stripClick`. Call `clampTagStripInView` once the strip is
  * in the page so long strips cap at two rows.
  */
@@ -59,9 +60,10 @@ export function buildTagStrip(parent: HTMLElement, tags: readonly string[], lit:
 		buttons.push(button);
 	}
 	keepTagOrder(strip, buttons);
-	if (lit.tags.length >= 2) addMatchSwitch(strip, lit.any);
 	if (!isAnyLit(lit)) return;
-	const clear = strip.createEl('button', { cls: CLEAR_TAGS_CLASS });
+	const controls = strip.createDiv({ cls: STRIP_CONTROLS_CLASS });
+	if (lit.tags.length >= 2) addMatchSwitch(controls, lit.any);
+	const clear = controls.createEl('button', { cls: CLEAR_TAGS_CLASS });
 	setIcon(clear, 'x');
 	setTooltip(clear, 'Clear tags');
 }
@@ -109,8 +111,8 @@ function stopWatchingStrip(view: FilterHost): void {
 	stripWatchers.delete(view);
 }
 
-function addMatchSwitch(strip: HTMLElement, any: boolean): void {
-	const group = strip.createDiv({ cls: MATCH_SWITCH_CLASS, attr: { role: 'group' } });
+function addMatchSwitch(controls: HTMLElement, any: boolean): void {
+	const group = controls.createDiv({ cls: MATCH_SWITCH_CLASS, attr: { role: 'group' } });
 	addHiddenLabel(group, 'Items with');
 	anyOfButton.set(addToggle(group, MATCH_OPTION_CLASS, 'Any tag', any), true);
 	anyOfButton.set(addToggle(group, MATCH_OPTION_CLASS, 'All tags', !any), false);

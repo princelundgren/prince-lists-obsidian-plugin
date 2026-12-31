@@ -97,7 +97,7 @@ are used.
 - **The strip keeps every tag while filtering (owner),** not only those of the items still shown,
   so what is lit can always be seen and turned off. A lit tag whose last item lost it stays in the
   strip, lit, until it's turned off **(call)**, so the filter never changes under you.
-- **A clear button at the strip's end (owner)** turns off every lit tag, and No tag. It shows only
+- **A clear button at the strip's right end (owner)** turns off every lit tag, and No tag. It shows only
   while one of them is lit, and clears only tags: typed text and "Show starred only" keep their own
   ways out **(owner)**. It is an icon button with the tooltip "Clear tags" **(call)**. It adds no
   height to its row, so the rows below stay where they are when it fits on the strip's last row

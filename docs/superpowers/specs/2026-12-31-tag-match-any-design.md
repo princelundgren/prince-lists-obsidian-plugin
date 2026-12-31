@@ -18,9 +18,11 @@ every lit tag, so lighting two stores usually shows nothing. This adds a switch 
   tags works as before.
 - **It shows once two or more tags are lit (owner).** No tag doesn't count, since it already adds
   its items to the others **(call)**.
-- **A two-part switch at the strip's end, before "Clear tags" (owner):** "Any tag" and "All tags",
-  both visible, the current one lit. A press picks that one. A single button naming only the current
-  choice was unclear **(owner)**.
+- **A two-part switch, "Any tag" and "All tags" (owner),** both visible, the current one filled gray.
+  A press picks that one. A single button naming only the current choice was unclear **(owner)**.
+- **It stands with "Clear tags" at the strip's right end, apart from the tags (owner),** and the two
+  wrap as one. The accent color marks only lit filters: mixed in among the tags, a lit choice in
+  that color read as one more tag **(call)**.
 - **Words, not "AND" and "OR" (owner):** "and" reads as both stores' items, which is the other one.
 - **The halves share one outline (call),** so they don't read as tags, and wrap as one.
 - **With "Any tag",** an item shows if it carries at least one lit tag, or no tag while No tag is

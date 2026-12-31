@@ -2242,6 +2242,14 @@ button.princelists-strip-match-option {
 	}
 }
 
+/* What acts on the lit tags sits apart from them, at the strip's end, and wraps as one. */
+.princelists-strip-controls {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	margin-inline-start: auto;
+}
+
 /* The two halves share one outline, so they read as one switch, not as tags. An inset shadow adds
    no height to the strip's row. */
 .princelists-strip-match {
@@ -2250,10 +2258,16 @@ button.princelists-strip-match-option {
 	box-shadow: inset 0 0 0 var(--border-width) var(--background-modifier-border);
 }
 
+/* The accent means a lit filter, so the current choice of the switch is gray. */
+button.princelists-strip-match-option.is-lit,
+button.princelists-strip-match-option.is-lit:hover {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-border);
+}
+
 /* After the hover rules, so a hover keeps it. */
 button.princelists-strip-tag.is-lit,
-button.princelists-strip-no-tag.is-lit,
-button.princelists-strip-match-option.is-lit {
+button.princelists-strip-no-tag.is-lit {
 	color: var(--text-on-accent);
 	background-color: var(--interactive-accent);
 	border-color: var(--interactive-accent);
@@ -2261,8 +2275,7 @@ button.princelists-strip-match-option.is-lit {
 
 @media (hover: hover) {
 	button.princelists-strip-tag.is-lit:hover,
-	button.princelists-strip-no-tag.is-lit:hover,
-	button.princelists-strip-match-option.is-lit:hover {
+	button.princelists-strip-no-tag.is-lit:hover {
 		background-color: var(--interactive-accent-hover);
 		border-color: var(--interactive-accent-hover);
 	}

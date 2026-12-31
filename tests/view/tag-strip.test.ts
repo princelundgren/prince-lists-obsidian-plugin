@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { FILTER_TOGGLE_SELECTOR, type FilterHost } from '../../src/view/filter';
 import { NO_LIT_TAGS, type LitTags } from '../../src/core/tags';
-import { buildTagStrip, clampTagStrip, clampTagStripInView, CLEAR_TAGS_CLASS, MATCH_OPTION_CLASS, MATCH_SWITCH_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS, stripClick, TAG_STRIP_CLASS } from '../../src/view/tag-strip';
+import { buildTagStrip, clampTagStrip, clampTagStripInView, CLEAR_TAGS_CLASS, MATCH_OPTION_CLASS, MATCH_SWITCH_CLASS, STRIP_CONTROLS_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS, stripClick, TAG_STRIP_CLASS } from '../../src/view/tag-strip';
 import './obsidian-dom';
 
 vi.mock('obsidian', () => ({
@@ -77,7 +77,7 @@ describe('collapsible tag strip', () => {
 		const clear = strip.querySelector<HTMLElement>(`.${CLEAR_TAGS_CLASS}`);
 		expect(toggle?.textContent).toBe('Show less');
 		expect(toggle?.getAttribute('aria-expanded')).toBe('true');
-		expect(toggle?.nextElementSibling).toBe(clear);
+		expect(toggle?.nextElementSibling).toBe(clear?.parentElement);
 	});
 
 	test('keeps an overflowing lit tag visible while collapsed and restores order on expand', () => {
@@ -207,6 +207,17 @@ describe('the Any tag / All tags switch', () => {
 	test('shows only with two lit tags, both choices before "Clear tags"', () => {
 		expect(makeStrip(['a', 'b'], { tags: ['a'], untagged: true, any: false }).querySelector(`.${MATCH_SWITCH_CLASS}`)).toBeNull();
 		expect(labels(makeStrip(['a', 'b'], two)).slice(-3)).toEqual(['Any tag', 'All tags', 'clear']);
+	});
+
+	test('groups the switch with "Clear tags" at the end of the strip', () => {
+		const strip = makeStrip(['a', 'b'], two);
+		const controls = strip.querySelector<HTMLElement>(`:scope > .${STRIP_CONTROLS_CLASS}`)!;
+		expect(labels(controls)).toEqual(['Any tag', 'All tags', 'clear']);
+	});
+
+	test('keeps "Clear tags" at that end while there is no switch, and draws no group while nothing is lit', () => {
+		expect(labels(makeStrip(['a', 'b'], { tags: ['a'], untagged: false, any: false }).querySelector<HTMLElement>(`.${STRIP_CONTROLS_CLASS}`)!)).toEqual(['clear']);
+		expect(makeStrip(['a', 'b']).querySelector(`.${STRIP_CONTROLS_CLASS}`)).toBeNull();
 	});
 
 	test('lights the current choice', () => {
