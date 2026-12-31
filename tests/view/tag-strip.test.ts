@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { FilterHost } from '../../src/view/filter';
+import { FILTER_TOGGLE_SELECTOR, type FilterHost } from '../../src/view/filter';
 import { NO_LIT_TAGS, type LitTags } from '../../src/core/tags';
 import { buildTagStrip, clampTagStrip, clampTagStripInView, CLEAR_TAGS_CLASS, MATCH_TOGGLE_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS, stripClick, TAG_STRIP_CLASS } from '../../src/view/tag-strip';
 import './obsidian-dom';
@@ -207,6 +207,10 @@ describe('the Match all / Match any button', () => {
 	test('shows only with two lit tags, before "Clear tags"', () => {
 		expect(makeStrip(['a', 'b'], { tags: ['a'], untagged: true, any: false }).querySelector(`.${MATCH_TOGGLE_CLASS}`)).toBeNull();
 		expect(labels(makeStrip(['a', 'b'], two)).slice(-2)).toEqual(['Match all', 'clear']);
+	});
+
+	test('keeps focus where it was on a press, as the other strip buttons do', () => {
+		expect(makeStrip(['a', 'b'], two).querySelector(`.${MATCH_TOGGLE_CLASS}`)?.matches(FILTER_TOGGLE_SELECTOR)).toBe(true);
 	});
 
 	test('a press switches between all and any', () => {

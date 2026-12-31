@@ -77,7 +77,7 @@ this project.
     [calendar risk checks](docs/superpowers/plans/2026-12-01-calendar-risk-checks.md) (a spike
     that never merges and whose tasks don't each open a pull request),
     [calendar sync and alerts](docs/superpowers/plans/2026-12-03-calendar-sync.md),
-    [Google Calendar sync](docs/superpowers/plans/2026-12-04-google-calendar.md) and
+    [Google Calendar sync](docs/superpowers/plans/2026-12-04-google-calendar.md),
     [table editor](docs/superpowers/plans/2026-12-10-table-editor.md) and
     [match any lit tag](docs/superpowers/plans/2026-12-31-tag-match-any.md), and
     [picture tooling](docs/superpowers/plans/2026-10-30-picture-tooling.md) covers the
