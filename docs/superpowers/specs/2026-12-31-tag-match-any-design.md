@@ -1,5 +1,5 @@
 ---
-status: building
+status: live
 verified: 2026-12-31
 governs: [src/core/tags.ts, src/view/tag-strip.ts, src/view/tag-strip-clamp.ts, src/view/filter.ts, styles.css]
 ---

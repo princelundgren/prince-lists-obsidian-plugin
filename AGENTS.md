@@ -17,7 +17,9 @@ this project.
     and why, and [step two's design](docs/superpowers/specs/2026-10-27-prince-lists-step-2-design.md)
     adds what step two builds. [Notes in one editor](docs/superpowers/specs/2026-10-29-notes-in-one-editor-design.md)
     replaced step two's block-at-a-time notes. [Filtering by tag](docs/superpowers/specs/2026-11-07-tag-filter-design.md)
-    shows items' tags on rows and cards, and filters a list and the Schedule by them, and
+    shows items' tags on rows and cards, and filters a list and the Schedule by them,
+    [match any](docs/superpowers/specs/2026-12-31-tag-match-any-design.md) shows the items with any
+    of the lit tags, and
     [inherited tags](docs/superpowers/specs/2026-11-15-inherited-tags-design.md) makes a list's and a
     heading's tags count for their items, and [tag from menus](docs/superpowers/specs/2026-11-16-tag-from-menus-design.md)
     sets them from the heading's and the list's menus and beside the list's title. [Selecting several rows](docs/superpowers/specs/2026-11-07-select-several-design.md)
@@ -58,6 +60,7 @@ this project.
   - The plans in `docs/superpowers/plans/` give the tasks, with exact interfaces and tests. The
     latest ones for the plugin are
     [the card's tag popover](docs/superpowers/plans/2026-11-12-card-tag-popover.md),
+    [match any lit tag](docs/superpowers/plans/2026-12-31-tag-match-any.md),
     [tagging a selection](docs/superpowers/plans/2026-11-12-select-tags.md),
     [repeating items](docs/superpowers/plans/2026-11-13-repeating-items.md),
     [repeating items coming back](docs/superpowers/plans/2026-11-14-repeating-items-come-back.md),

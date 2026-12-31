@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { FilterHost } from '../../src/view/filter';
 import { NO_LIT_TAGS, type LitTags } from '../../src/core/tags';
-import { buildTagStrip, clampTagStrip, clampTagStripInView, CLEAR_TAGS_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS, stripClick, TAG_STRIP_CLASS } from '../../src/view/tag-strip';
+import { buildTagStrip, clampTagStrip, clampTagStripInView, CLEAR_TAGS_CLASS, MATCH_TOGGLE_CLASS, STRIP_TAG_CLASS, STRIP_TOGGLE_CLASS, stripClick, TAG_STRIP_CLASS } from '../../src/view/tag-strip';
 import './obsidian-dom';
 
 vi.mock('obsidian', () => ({
@@ -170,5 +170,82 @@ describe('collapsible tag strip', () => {
 
 		for (const fn of cleanups) fn();
 		expect(disconnect).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('the Match all / Match any button', () => {
+	const two: LitTags = { tags: ['a', 'b'], untagged: false, any: false };
+	const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+	function drawnView(tags: readonly string[], lit: LitTags) {
+		const host = document.body.appendChild(document.createElement('div'));
+		const view = {
+			filter: null,
+			litTags: lit,
+			tagStripExpanded: false,
+			contentEl: host,
+			tagStripMode: () => 'always',
+			render() {
+				host.replaceChildren();
+				buildTagStrip(host, tags, view.litTags);
+			},
+		};
+		view.render();
+		const press = (label: string) => {
+			const button = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === label)!;
+			stripClick(view as unknown as FilterHost, button);
+		};
+		const match = () => host.querySelector(`.${MATCH_TOGGLE_CLASS}`)?.textContent;
+		return { view, press, match };
+	}
+
+	const labels = (strip: HTMLElement): string[] =>
+		Array.from(strip.querySelectorAll<HTMLElement>('button'))
+			.filter((b) => !b.classList.contains('princelists-tag-hidden'))
+			.map((b) => b.textContent || (b.classList.contains(CLEAR_TAGS_CLASS) ? 'clear' : ''));
+
+	test('shows only with two lit tags, before "Clear tags"', () => {
+		expect(makeStrip(['a', 'b'], { tags: ['a'], untagged: true, any: false }).querySelector(`.${MATCH_TOGGLE_CLASS}`)).toBeNull();
+		expect(labels(makeStrip(['a', 'b'], two)).slice(-2)).toEqual(['Match all', 'clear']);
+	});
+
+	test('a press switches between all and any', () => {
+		const { view, press, match } = drawnView(['a', 'b'], two);
+		const button = () => document.querySelector<HTMLElement>(`.${MATCH_TOGGLE_CLASS}`)!;
+		button().focus();
+		press('Match all');
+		expect(view.litTags.any).toBe(true);
+		expect(match()).toBe('Match any');
+		expect(document.activeElement).toBe(button());
+		press('Match any');
+		expect(view.litTags.any).toBe(false);
+		expect(match()).toBe('Match all');
+		expect(document.activeElement).toBe(button());
+	});
+
+	test('keeps any while one tag is turned off and another lit', () => {
+		const { press, match } = drawnView(['a', 'b', 'c'], { ...two, any: true });
+		press('#b');
+		press('#c');
+		expect(match()).toBe('Match any');
+	});
+
+	test('returns to all once the last tag is pressed out', () => {
+		const { view, press } = drawnView(['a'], { tags: ['a'], untagged: false, any: true });
+		press('#a');
+		expect(view.litTags).toEqual(NO_LIT_TAGS);
+	});
+
+	test('puts promoted tags back before the button when the strip expands', () => {
+		const strip = makeStrip(eight, { tags: ['g', 'h'], untagged: false, any: false });
+		clampTagStrip(strip, false);
+		clampTagStrip(strip, true);
+		expect(labels(strip)).toEqual(['No tag', ...eight.map((t) => `#${t}`), 'Show less', 'Match all', 'clear']);
+	});
+
+	test('counts toward the two rows of a collapsed strip', () => {
+		const strip = makeStrip(eight, two);
+		clampTagStrip(strip, false);
+		expect(labels(strip)).toEqual(['No tag', '#a', '#b', '+6 more', 'Match all', 'clear']);
 	});
 });

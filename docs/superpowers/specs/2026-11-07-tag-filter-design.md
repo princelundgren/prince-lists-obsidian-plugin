@@ -26,7 +26,8 @@ are used.
 
 - **A strip of the list's tags** sits between the list note and the rows. Tapping a tag shows only
   the items that carry it **(owner)**.
-- **Tags combine:** with two tags lit, only items carrying both show **(owner)**.
+- **Tags combine:** with two tags lit, only items carrying both show **(owner)**, unless "Match any"
+  is chosen ([match any](2026-12-31-tag-match-any-design.md)).
 - **No tag,** first in the strip, shows the items without a tag, alone or added to lit tags
   **(owner, #383)**.
 - **A setting** shows the strip always, the default, or only while the filter field is open
@@ -109,7 +110,8 @@ A text between items is filtered as an item is, here and under No tag
 
 - **Tapping a tag lights it,** and only items carrying it show. Tapping a lit tag turns it off
   **(owner)**.
-- **Tapping a second tag adds it (owner):** only items carrying every lit tag show. In the shop
+- **Tapping a second tag adds it (owner):** only items carrying every lit tag show, the default of
+  [match any](2026-12-31-tag-match-any-design.md). In the shop
   that means turning #frozen off before turning #pantry on, which the owner accepted, since
   narrowing (#pantry with #bulk) is the common case outside groceries.
 - **It filters as typed text does** (step two, "Cmd+F"): the same rules decide which headings,

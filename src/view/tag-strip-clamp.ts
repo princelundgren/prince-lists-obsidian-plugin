@@ -1,5 +1,6 @@
 export const STRIP_TAG_CLASS = 'princelists-strip-tag';
 export const NO_TAG_CLASS = 'princelists-strip-no-tag';
+export const MATCH_TOGGLE_CLASS = 'princelists-strip-match';
 export const CLEAR_TAGS_CLASS = 'princelists-clear-tags';
 export const STRIP_TOGGLE_CLASS = 'princelists-strip-toggle';
 export const TAG_HIDDEN_CLASS = 'princelists-tag-hidden';
@@ -25,9 +26,9 @@ export function clampTagStrip(strip: HTMLElement, expanded: boolean): void {
 	for (const button of tagButtons) button.removeClass(TAG_HIDDEN_CLASS);
 	let tops = rowMidpoints(visibleButtons(strip));
 	if (tops.length <= COLLAPSED_ROWS) return;
-	const clear = strip.querySelector<HTMLElement>(`.${CLEAR_TAGS_CLASS}`);
+	const end = firstAfterTags(strip);
 	if (expanded) {
-		insertToggle(strip, clear, 'Show less', true);
+		insertToggle(strip, end, 'Show less', true);
 		return;
 	}
 	const firstCutoff = tops[COLLAPSED_ROWS - 1];
@@ -57,7 +58,7 @@ export function clampTagStrip(strip: HTMLElement, expanded: boolean): void {
 			hiddenCount++;
 		}
 	}
-	const toggle = insertToggle(strip, clear, `+${hiddenCount} more`, false);
+	const toggle = insertToggle(strip, end, `+${hiddenCount} more`, false);
 	while (visibleUnlit.length > 0 && rowMidpoints(visibleButtons(strip)).length > COLLAPSED_ROWS) {
 		const last = visibleUnlit.pop();
 		if (!last) break;
@@ -71,12 +72,17 @@ export function clampTagStrip(strip: HTMLElement, expanded: boolean): void {
 	}
 }
 
+// What closes the strip, so tags and the fold's toggle go before it.
+function firstAfterTags(strip: HTMLElement): HTMLElement | null {
+	return strip.querySelector<HTMLElement>(`.${MATCH_TOGGLE_CLASS}, .${CLEAR_TAGS_CLASS}`);
+}
+
 function restoreOrder(strip: HTMLElement): void {
 	if (!reorderedStrips.has(strip)) return;
 	const buttons = canonicalTags.get(strip);
-	const clear = strip.querySelector<HTMLElement>(`.${CLEAR_TAGS_CLASS}`);
+	const end = firstAfterTags(strip);
 	if (buttons) {
-		for (const button of buttons) strip.insertBefore(button, clear);
+		for (const button of buttons) strip.insertBefore(button, end);
 	}
 	reorderedStrips.delete(strip);
 }
